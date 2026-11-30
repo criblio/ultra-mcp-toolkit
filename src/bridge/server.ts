@@ -13,6 +13,7 @@
 // remain: client, manifest, trim registry, sandbox instance, and
 // socket env-var name are all parameters.
 
+import type { ConfirmTokens } from "../confirm/index.js";
 import * as net from "node:net";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -128,6 +129,17 @@ export interface StartBridgeOpts {
   // Optional per-server execution hook (multi-API routing). Forwarded
   // to invokeOperationRaw.
   execute?: ExecuteFn;
+  // Operations that need the user's confirmation. The bridge can't ask
+  // (its callers aren't MCP requests), so it refuses them unless the
+  // request carries a token from `confirmForCodeApi` (see /confirm).
+  confirm?: BridgeConfirmOpts;
+}
+
+export interface BridgeConfirmOpts {
+  actions: readonly string[];
+  tokens: ConfirmTokens;
+  // The code-api MCP tool that issues tokens, named in the refusal.
+  toolName: string;
 }
 
 // Start the bridge server. Returns once it's listening. The caller
@@ -270,6 +282,12 @@ async function dispatchLine(
     return;
   }
 
+  const refusal = confirmRefusal(opts.confirm, req.params);
+  if (refusal) {
+    writeResponse(socket, { id: req.id, error: { name: "ConfirmationRequired", message: refusal } });
+    return;
+  }
+
   try {
     const result = await invokeAndSandbox(
       opts,
@@ -286,6 +304,22 @@ async function dispatchLine(
       },
     });
   }
+}
+
+// The refusal message for an operation that needs confirmation and has
+// no valid token, or undefined to proceed. A valid token is consumed.
+function confirmRefusal(confirm: BridgeConfirmOpts | undefined, params: BridgeRequest["params"]): string | undefined {
+  if (!confirm || !confirm.actions.includes(params.operation)) return undefined;
+  const args = params.args ?? {};
+  if (params.confirmToken && confirm.tokens.consume(params.confirmToken, params.operation, args)) return undefined;
+  const call = JSON.stringify({ confirm: { operation: params.operation, args } });
+  const lead = params.confirmToken
+    ? "The confirm token is expired, already used, or for different arguments."
+    : `${params.operation} needs the user's confirmation first.`;
+  return (
+    `${lead} Call the ${confirm.toolName} tool with ${call}: it asks the user and returns a confirmToken. ` +
+    `Then rerun this command unchanged plus --confirm-token=<confirmToken>.`
+  );
 }
 
 function writeResponse(socket: net.Socket, resp: BridgeResponse): void {

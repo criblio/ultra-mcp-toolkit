@@ -35,6 +35,7 @@ export function callBridge(
   address: string,
   operation: string,
   args: Record<string, unknown>,
+  opts: { confirmToken?: string } = {},
 ): Promise<SandboxResult<unknown>> {
   return new Promise((resolve, reject) => {
     const socket = parseSocketAddress(address);
@@ -92,7 +93,7 @@ export function callBridge(
       const req: BridgeRequest = {
         id: "1",
         method: "invoke",
-        params: { operation, args },
+        params: { operation, args, ...(opts.confirmToken ? { confirmToken: opts.confirmToken } : {}) },
       };
       socket.write(`${JSON.stringify(req)}\n`);
     });

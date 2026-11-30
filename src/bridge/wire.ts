@@ -22,6 +22,9 @@ export interface BridgeRequest {
   params: {
     operation: string;
     args?: Record<string, unknown>;
+    // Single-use token from the code-api tool's confirm action, for
+    // operations on the server's confirm list.
+    confirmToken?: string;
   };
 }
 

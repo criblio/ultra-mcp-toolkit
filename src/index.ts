@@ -45,5 +45,6 @@ export * from "./trim/mutation-ack.js";
 export * from "./boot/stdio.js";
 export * from "./boot/http.js";
 export * from "./skills/index.js";
+export * from "./confirm/index.js";
 export * from "./agent-safety/index.js";
 export type * from "./types/refs.js";

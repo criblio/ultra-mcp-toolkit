@@ -20,6 +20,7 @@ src/
   client/      Client interface + bundled HTTP client + transport
   code-api/    bootCodeApi + createCodeApiTool (single-MCP-tool mode)
   config/      env-var parsing helpers
+  confirm/     ask the user before confirm-listed operations (tool gate + code-api tokens)
   core/        manifest, trim, trim-registry, sandbox, page-cache, LRU
   schemas/     shared Zod schemas (positiveInt, etc.)
   skills/      skill-directory reader, manifest drift check (serving is the SDK's)
