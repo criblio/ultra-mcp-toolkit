@@ -43,7 +43,11 @@ npm test              # vitest run (162+ tests)
 npm run test:watch    # vitest --watch
 npm run clean         # rm -rf build
 npm run install-skill # install the bundled Claude Code skill (--help for flags)
+npm run relock        # regenerate package-lock.json on Linux (needs Docker)
+npm run relock:check  # fail if a relock would change the lockfile
 ```
+
+**Changing dependencies:** run `npm run relock` and commit `package-lock.json`. A bare `npm install` on macOS can write a lockfile that `npm ci` on Linux rejects, because platform-specific optional dependencies get dropped. The script resolves in a `node:22` container with npm 11; npm 10 crashes resolving this repo's peer dependencies.
 
 No linter is configured. TypeScript is the only static check (`strict: true`).
 
