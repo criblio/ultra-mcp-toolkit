@@ -20,7 +20,10 @@
 // The cli object exposes `run(argv)` — returns the exit code. Used
 // directly by the CLI's main(), and by the integration tests.
 
-import { callBridge } from "../bridge/client.js";
+import * as net from "node:net";
+
+import { callBridge, parseSocketAddress } from "../bridge/client.js";
+import { bridgeAddressGone, discoverBridgeAddress, type DiscoveryOpts } from "../bridge/discovery.js";
 import { findOperation, type Manifest, type ParamSpec } from "../core/manifest.js";
 import type { SandboxResult } from "../types/refs.js";
 import { operationHelp, topLevelHelp } from "./help.js";
@@ -55,6 +58,14 @@ export interface CreateCliOpts {
   // Slug used for the install path (~/.claude/skills/<slug>/SKILL.md).
   // Required if skillContent is set.
   skillSlug?: string;
+  // Find a running server's socket when the env var is unset, or when
+  // it points at a server that is gone (see bridge/discovery.ts). On
+  // by default, keyed by `socketEnvVar`; false turns it off. `rootDir` /
+  // `env` / `cwd` are for tests.
+  discovery?: false | Omit<DiscoveryOpts, "namespace">;
+  // The server's code-api MCP tool (e.g. "jira_code_api"), named in
+  // errors when no server can be reached.
+  codeApiToolName?: string;
   // Env vars to mention in the direct-mode help text (e.g.
   // ["JIRA_HOST","JIRA_EMAIL","JIRA_API_TOKEN"]).
   directModeEnvVars?: readonly string[];
@@ -73,7 +84,9 @@ export function createCli(opts: CreateCliOpts): Cli {
   const stdout = opts.stdout ?? process.stdout;
   const stderr = opts.stderr ?? process.stderr;
 
-  const metaCommands: Array<{ name: string; description: string }> = [];
+  const metaCommands: Array<{ name: string; description: string }> = [
+    { name: "status", description: "show how this CLI would reach the server (no API call)" },
+  ];
   if (opts.skillContent) {
     metaCommands.push({
       name: "install-skill",
@@ -112,6 +125,9 @@ export function createCli(opts: CreateCliOpts): Cli {
     if (parsed.command === "install-skill" && opts.skillContent) {
       return runInstallSkill(parsed, opts, stdout, stderr);
     }
+    if (parsed.command === "status") {
+      return runStatus(opts, stdout);
+    }
 
     let op;
     try {
@@ -143,26 +159,43 @@ export function createCli(opts: CreateCliOpts): Cli {
     }
 
     // Two modes:
-    //   bridge mode: socket env var set → forward to running MCP server.
-    //   direct mode: no socket → server's callDirect hook builds a
-    //     client in-process and dispatches locally.
-    const address = process.env[opts.socketEnvVar];
+    //   bridge mode: a socket from the env var or discovery → forward
+    //     to the running MCP server.
+    //   direct mode: no server found → server's callDirect hook builds
+    //     a client in-process and dispatches locally.
+    const target = await resolveBridge(opts);
+    if (target.stale) {
+      stderr.write(
+        `${opts.cliName}: ${opts.socketEnvVar} points at ${target.stale}, which no longer exists, ` +
+          `and no running server was found for this session.${toolHint(opts)}\n`,
+      );
+      return 1;
+    }
+    if (target.note) stderr.write(target.note);
+
     let result: SandboxResult<unknown>;
     try {
-      if (address) {
-        result = await callBridge(address, op.name, parsed.flags);
+      if (target.address) {
+        result = await callBridge(target.address, op.name, parsed.flags);
       } else if (opts.callDirect) {
         result = await opts.callDirect(op.name, parsed.flags);
       } else {
         stderr.write(
-          `${opts.cliName}: ${opts.socketEnvVar} is not set and direct mode is not enabled for this CLI.\n`,
+          `${opts.cliName}: ${opts.socketEnvVar} is not set, no running server was found for this session, ` +
+            `and direct mode is not enabled for this CLI.${toolHint(opts)}\n`,
         );
         return 1;
       }
     } catch (err) {
-      stderr.write(
-        `${opts.cliName}: ${(err as Error).name}: ${(err as Error).message}\n`,
-      );
+      const e = err as Error;
+      if (target.address && e.name === "SocketError") {
+        stderr.write(
+          `${opts.cliName}: can't reach the MCP server at ${target.address} (${e.message}). ` +
+            `It may have exited or restarted.${toolHint(opts)}\n`,
+        );
+        return 1;
+      }
+      stderr.write(`${opts.cliName}: ${e.name}: ${e.message}\n`);
       return 1;
     }
 
@@ -176,6 +209,99 @@ export function createCli(opts: CreateCliOpts): Cli {
   }
 
   return { run };
+}
+
+interface BridgeTarget {
+  address?: string;
+  // How the address was found: the env var, or discovery.
+  via?: "env" | "session" | "cwd";
+  // Set when the env var names a socket that is gone and discovery
+  // found nothing.
+  stale?: string;
+  // One-line stderr note when a gone env var address was replaced.
+  note?: string;
+}
+
+// The env var wins while its socket exists. A socket that's gone
+// usually means the server restarted, so discovery gets a chance to
+// find the replacement before we give up.
+async function resolveBridge(opts: CreateCliOpts): Promise<BridgeTarget> {
+  const discover = () =>
+    opts.discovery === false
+      ? Promise.resolve(undefined)
+      : discoverBridgeAddress({ ...opts.discovery, namespace: opts.socketEnvVar });
+
+  const explicit = process.env[opts.socketEnvVar];
+  if (explicit) {
+    if (!bridgeAddressGone(explicit)) return { address: explicit, via: "env" };
+    const found = await discover();
+    if (!found) return { stale: explicit };
+    return {
+      address: found.address,
+      via: found.via,
+      note:
+        `${opts.cliName}: ${opts.socketEnvVar} pointed at ${explicit}, which no longer exists; ` +
+        `using the running server at ${found.address}.\n`,
+    };
+  }
+  const found = await discover();
+  return found ? { address: found.address, via: found.via } : {};
+}
+
+function toolHint(opts: CreateCliOpts): string {
+  return opts.codeApiToolName
+    ? ` If the MCP server is connected, call its ${opts.codeApiToolName} tool for the current socket address.`
+    : "";
+}
+
+async function runStatus(opts: CreateCliOpts, stdout: { write(s: string): void }): Promise<number> {
+  const target = await resolveBridge(opts);
+  const lines: string[] = [];
+  let usable: boolean;
+  if (target.address) {
+    const reachable = await canConnect(target.address);
+    const via = target.via === "env" ? opts.socketEnvVar : `discovery (${target.via})`;
+    lines.push(`mode: bridge, via ${via}`, `socket: ${target.address} (${reachable ? "reachable" : "not reachable"})`);
+    usable = reachable;
+  } else if (target.stale) {
+    lines.push("mode: none", `socket: ${opts.socketEnvVar} points at ${target.stale}, which no longer exists`);
+    usable = false;
+  } else if (opts.callDirect) {
+    lines.push("mode: direct (no running server found)");
+    usable = (opts.directModeEnvVars ?? []).every((v) => Boolean(process.env[v]));
+  } else {
+    lines.push("mode: none (no running server found, and direct mode is not enabled)");
+    usable = false;
+  }
+  const vars = opts.directModeEnvVars ?? [];
+  if (opts.callDirect && vars.length > 0) {
+    lines.push(
+      `direct-mode env (process environment only): ${vars
+        .map((v) => `${v}=${process.env[v] ? "set" : "missing"}`)
+        .join(" ")}`,
+    );
+  }
+  stdout.write(`${lines.join("\n")}\n`);
+  return usable ? 0 : 1;
+}
+
+function canConnect(address: string, timeoutMs = 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let socket: net.Socket;
+    try {
+      socket = parseSocketAddress(address);
+    } catch {
+      resolve(false);
+      return;
+    }
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
 }
 
 async function runInstallSkill(
