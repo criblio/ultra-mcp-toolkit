@@ -49,9 +49,12 @@ echo "relock: regenerating package-lock.json in ${NODE_IMAGE} (matches CI)…"
 # npm 11 rather than the image's bundled npm 10: npm 10's arborist
 # crashes resolving this repo's peer set ("Cannot read properties of null
 # (reading 'edgesOut')" in #loadPeerSet). The lockfile it writes still
-# installs with npm 10's `npm ci`.
+# installs with npm 10's `npm ci`. Pinned to an exact version so a new
+# npm release can't change the output and fail relock:check on an
+# unchanged tree; bump it deliberately.
+NPM_VERSION="11.21.3"
 docker run --rm -v "${REPO_ROOT}":/app -w /app "${NODE_IMAGE}" \
-  npx -y npm@11 install --package-lock-only --ignore-scripts >/dev/null
+  npx -y "npm@${NPM_VERSION}" install --package-lock-only --ignore-scripts >/dev/null
 
 if [[ "$CHECK" == "1" ]]; then
   AFTER="$(shasum package-lock.json | awk '{print $1}')"
