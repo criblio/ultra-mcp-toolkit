@@ -232,9 +232,9 @@ await dispatch(
 
 ## Status
 
-`v0.8` — Bridge discovery: `bootCodeApi` publishes its socket address and `createCli` finds it when the socket env var is unset or stale (host shells don't inherit it from the MCP server). Adds `<cli> status`, clearer can't-connect errors, and the `codeApiToolName` / `discovery` options. Opt out with `ULTRA_MCP_DISCOVERY=0` or `discovery: false`.
+`v0.9` — Bridge discovery: `bootCodeApi` publishes its socket address and `createCli` finds it when the socket env var is unset or stale (host shells don't inherit it from the MCP server). Adds `<cli> status`, clearer can't-connect errors, and the `codeApiToolName` / `discovery` options. Opt out with `ULTRA_MCP_DISCOVERY=0` or `discovery: false`.
 
-`v0.7` — Adds `http` (`startHttpServer`): a streamable-HTTP boot helper so one server process can serve many MCP clients, each session with its own `Server` and its own credentials. Pure addition: no existing API changes.
+`v0.8` — Adds `http` (`startHttpServer`): a streamable-HTTP boot helper so one server process can serve many MCP clients, each session with its own `Server` and its own credentials. Pure addition: no existing API changes.
 
 `v0.5` — Bundles the toolkit's own Claude Code skill (`.claude/skills/ultra-mcp-toolkit/`) plus a `npm run install-skill` script. Pure addition: skill is opt-in, no API changes.
 
