@@ -25,12 +25,14 @@ Load a topic reference (below) before writing code in that area — each one has
 | Writing trim projections, registering them, sandbox+ref envelope, list summarizers | [references/trim.md](references/trim.md) |
 | Building a consolidated MCP tool with `action`-discriminated input, Zod schemas, `full: true` escape hatch, `DispatchError`/`ToolError` | [references/dispatcher.md](references/dispatcher.md) |
 | Wiring server startup — `Client` impl, `createSandbox`, `startStdioServer`, `startHttpServer`, `bootCodeApi`, `createCli`, install-skill subcommand | [references/server-boot.md](references/server-boot.md) |
+| Shipping a skill with your server — `loadSkills`, `registerSkills` (MCP skills extension), `install-skill --check` fallback, manifest drift test | [references/skills.md](references/skills.md) |
 
 ## Common starter tasks
 
 - **"Add a new API operation"** — load `manifest.md` and `trim.md`. Declare the operation, register a trim, expose it via a consolidated tool (`dispatcher.md`) or directly as a CLI op.
 - **"Add a new consolidated tool"** — load `dispatcher.md`. Define `ConsolidatedToolDef`, per-action Zod schemas, register in the server's tool list.
 - **"Start a new server from scratch"** — load `server-boot.md` first, then `manifest.md`. Boot pattern, Client impl, two runtime modes.
+- **"Teach agents how to use my server"** — load `skills.md`. One skill directory, served over MCP and installable via the CLI, with a CI check against the manifest.
 - **"My trimmed response drops a field the model needs"** — `trim.md` (extend the projection) or `dispatcher.md` (use `full: true` for raw response on a per-call basis).
 - **"Bump the toolkit version in my server"** — check `npm view ultra-mcp-toolkit version`; consult release notes for breaking changes in `DispatchError`/manifest shape.
 

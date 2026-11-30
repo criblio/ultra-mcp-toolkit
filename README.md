@@ -85,7 +85,7 @@ const codeApiTool = createCodeApiTool({
 const cli = createCli({
   cliName: "my-server-cli",
   socketEnvVar: "MY_SERVER_MCP_SOCKET",
-  manifest, skillContent, skillSlug: "my-server",
+  manifest, skillDir: "/abs/path/to/skills/my-server",
   callDirect: async (op, args) => { /* direct-mode dispatch */ },
 });
 process.exit(await cli.run(process.argv.slice(2)));
@@ -139,6 +139,7 @@ Import what you need; prefer subpaths over the umbrella `ultra-mcp-toolkit` impo
 | `ultra-mcp-toolkit/mutation-ack`   | `createMutationAck` — minimal mutation acknowledgement envelope (`{ ok, kind, id, url }`).                                                                                                             |
 | `ultra-mcp-toolkit/stdio`          | `startStdioServer` — MCP stdio boot helper. Hides the "don't `process.exit` after connect" + SIGINT/SIGTERM footguns.                                                                                  |
 | `ultra-mcp-toolkit/http`           | `startHttpServer` — streamable-HTTP boot helper so one process serves many clients. One `Server` per session from a factory that sees the initialize headers; Host/Origin allowlists; `bindHeaders`. |
+| `ultra-mcp-toolkit/skills`         | MCP skills extension (SEP-2640): `loadSkills` reads a skill directory once, `registerSkills` serves it (`skills/list`, `skills/get`, `skill://` reads), `checkSkillAgainstManifest` keeps CLI examples honest in CI. Same directory feeds `createCli({ skillDir })` install-skill. |
 | `ultra-mcp-toolkit/schemas`        | Shared Zod schemas (`positiveInt`, etc.).                                                                                                                                                              |
 | `ultra-mcp-toolkit/agent-safety`   | Defense-in-depth validators for autonomous-agent harnesses: `resolveSafePath`, `verifyResolvedRealpath`, `isProtectedPath`, `SafetyChecker`. Caller-extensible denylist + harmful/secret/shell scans.   |
 | `ultra-mcp-toolkit/agent-tools`    | Pre-built Vercel-AI `tool({...})` factories wired through `agent-safety`: `createFileTools`, `createGitTools`, `createGitHubTools`, `createTestTools`. Optional peers: `ai`, `@octokit/rest`, `zod`.    |
@@ -228,9 +229,26 @@ await dispatch(
 );
 ```
 
+### `skills` — ship a skill with your server
+
+A skill's `name` and `description` cost ~50-100 tokens per conversation; its body and `references/` load only when the agent needs them. That makes it the right home for recipes, input formats, and query cookbooks that would otherwise bloat tool descriptions or cost the agent failed calls. Serving it from the server keeps it versioned with the code it describes.
+
+```ts
+import { loadSkills, registerSkills } from "ultra-mcp-toolkit/skills";
+
+const skills = await loadSkills(SKILLS_DIR);   // skills/<name>/SKILL.md + references/
+registerSkills(server, skills, { readResource: myResourceReader });  // before connect()
+```
+
+Hosts without MCP skills support get the same files via `my-server-cli install-skill`; `install-skill --check` flags an installed copy that has drifted from the running version. `checkSkillAgainstManifest(skill, manifest, { cliName })` fails CI when a skill example names an operation or flag the manifest doesn't have. Full guide: [.claude/skills/ultra-mcp-toolkit/references/skills.md](.claude/skills/ultra-mcp-toolkit/references/skills.md).
+
+SDK v1 has no skills support, so `registerSkills` implements the extension itself. SDK v2 ships an official `SkillsExtension`; after the v2 migration ([#5](https://github.com/criblio/ultra-mcp-toolkit/issues/5)) `registerSkills` becomes a wrapper over it with the same signature.
+
 </details>
 
 ## Status
+
+`v0.8` — Adds `skills`: server-side MCP skills extension (`loadSkills`, `registerSkills`) and a manifest drift check (`checkSkillAgainstManifest`). `installSkill` / `createCli` gain multi-file skills (`skill`, `skillDir`) and `--check`. Existing `skillContent` + `skillSlug` callers are unchanged.
 
 `v0.7` — Adds `http` (`startHttpServer`): a streamable-HTTP boot helper so one server process can serve many MCP clients, each session with its own `Server` and its own credentials. Pure addition: no existing API changes.
 

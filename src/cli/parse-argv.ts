@@ -30,11 +30,11 @@ export interface ParsedArgv {
 
 export interface ParseArgvOptions {
   // Boolean flags accepted in bare form (presence-only). Defaults to
-  // a small set used by built-in meta commands: ["force", "print"].
+  // the flags of the built-in install-skill meta command.
   booleanFlags?: ReadonlySet<string>;
 }
 
-const DEFAULT_BOOLEAN_FLAGS = new Set(["force", "print"]);
+const DEFAULT_BOOLEAN_FLAGS = new Set(["force", "print", "check"]);
 
 export async function parseArgv(
   argv: readonly string[],

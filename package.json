@@ -1,7 +1,7 @@
 {
   "name": "ultra-mcp-toolkit",
-  "version": "0.7.0",
-  "description": "Shared toolkit for building token-efficient Model Context Protocol (MCP) servers — operation manifest, response trimming, disk sandbox, code-api/CLI bridge, SKILL.md installer.",
+  "version": "0.8.0",
+  "description": "Shared toolkit for building token-efficient Model Context Protocol (MCP) servers — operation manifest, response trimming, disk sandbox, code-api/CLI bridge, MCP skills extension + SKILL.md installer.",
   "type": "module",
   "publishConfig": {
     "access": "public"
@@ -94,6 +94,10 @@
     "./http": {
       "types": "./build/boot/http.d.ts",
       "import": "./build/boot/http.js"
+    },
+    "./skills": {
+      "types": "./build/skills/index.d.ts",
+      "import": "./build/skills/index.js"
     },
     "./agent-safety": {
       "types": "./build/agent-safety/index.d.ts",

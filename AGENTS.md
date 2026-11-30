@@ -22,6 +22,7 @@ src/
   config/      env-var parsing helpers
   core/        manifest, trim, trim-registry, sandbox, page-cache, LRU
   schemas/     shared Zod schemas (positiveInt, etc.)
+  skills/      MCP skills extension: load, serve, drift-check skill dirs
   tool/        consolidated-tool dispatcher (dispatch, buildInputSchema)
   trim/        mutation-ack envelope
   types/       SandboxResult, ref types
@@ -93,6 +94,7 @@ Unless the user explicitly asks. This applies to skill content too.
   - [.claude/skills/ultra-mcp-toolkit/references/trim.md](.claude/skills/ultra-mcp-toolkit/references/trim.md)
   - [.claude/skills/ultra-mcp-toolkit/references/dispatcher.md](.claude/skills/ultra-mcp-toolkit/references/dispatcher.md)
   - [.claude/skills/ultra-mcp-toolkit/references/server-boot.md](.claude/skills/ultra-mcp-toolkit/references/server-boot.md)
+  - [.claude/skills/ultra-mcp-toolkit/references/skills.md](.claude/skills/ultra-mcp-toolkit/references/skills.md)
 - These files are plain markdown — no Claude-specific format dependencies in the body. Frontmatter (`---name: ... ---`) is Claude-only metadata and can be ignored.
 
 ## Don'ts

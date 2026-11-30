@@ -163,15 +163,15 @@ How it works:
 import { createCli } from "ultra-mcp-toolkit/cli";
 import { manifest } from "../core/manifest.js";
 import { callDirect } from "./direct.js";        // optional direct-mode hook
-import { SKILL_CONTENT } from "./skill.js";       // optional install-skill body
 
 const cli = createCli({
   cliName: "my-server-cli",
   socketEnvVar: "MY_SERVER_MCP_SOCKET",
   manifest,
   callDirect,                                     // when no socket: build client in-process
-  skillContent: SKILL_CONTENT,                    // enables `my-server-cli install-skill`
-  skillSlug: "my-server",
+  // Enables `my-server-cli install-skill`. Same directory the server
+  // serves with registerSkills (see skills.md).
+  skillDir: fileURLToPath(new URL("../../skills/my-server", import.meta.url)),
   directModeEnvVars: ["MY_SERVER_HOST", "MY_SERVER_TOKEN"],
 });
 
@@ -184,13 +184,14 @@ process.exit(await cli.run(process.argv.slice(2)));
 
 ## The `install-skill` subcommand
 
-`createCli` adds an `install-skill` subcommand when `skillContent` + `skillSlug` are set. Writes `~/.claude/skills/<slug>/SKILL.md` so the agent picks up the server-specific skill on demand.
+`createCli` adds an `install-skill` subcommand when `skillDir` is set, or when the older `skillContent` + `skillSlug` pair is set. It writes the skill to `~/.claude/skills/<name>/`, for hosts that don't load skills over MCP.
 
-- `my-server-cli install-skill` — write the file.
-- `--force` — overwrite an existing one.
-- `--print` — dump the rendered SKILL.md to stdout instead.
+- `my-server-cli install-skill`: write the files.
+- `--force`: overwrite an existing install.
+- `--check`: compare the installed copy to this version, exiting 1 if it is stale.
+- `--print`: dump the files to stdout instead.
 
-The `skillContent` body should describe *this server's* tools and patterns — not toolkit internals (those are in this skill).
+The skill should describe *this server's* tools and patterns, not toolkit internals (those are in this skill). See [skills.md](skills.md) for serving the same directory over the MCP skills extension.
 
 ## Common pitfalls
 
