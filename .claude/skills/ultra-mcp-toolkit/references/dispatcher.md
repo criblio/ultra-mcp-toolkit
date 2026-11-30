@@ -47,26 +47,24 @@ export const jiraIssueTool: ConsolidatedToolDef = {
 ## Wiring into an MCP server
 
 ```ts
+import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import { buildInputSchema, dispatch } from "ultra-mcp-toolkit/tool";
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: [{
-    name: jiraIssueTool.name,
-    description: jiraIssueTool.description,
-    inputSchema: buildInputSchema(jiraIssueTool),
-  }],
-}));
-
-server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  if (req.params.name !== jiraIssueTool.name) throw new Error("unknown tool");
-  const { result } = await dispatch(jiraIssueTool, req.params.arguments, {
-    manifest, client, trimRegistry, invokeOptions: { execute },
-  });
-  return { content: [{ type: "text", text: JSON.stringify(result) }] };
-});
+mcp.registerTool(
+  jiraIssueTool.name,
+  { description: jiraIssueTool.description, inputSchema: fromJsonSchema(buildInputSchema(jiraIssueTool)) },
+  async (args) => {
+    const { result } = await dispatch(jiraIssueTool, args, {
+      manifest, client, trimRegistry, invokeOptions: { execute },
+    });
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+  },
+);
 ```
 
-`buildInputSchema` produces a flat JSON Schema (not `oneOf`) — every action's fields hoisted to top level with `(used by: get, list)` annotations. MCP clients render flat schemas reliably; unions don't.
+`buildInputSchema` produces a flat JSON Schema (not `oneOf`): every action's fields are hoisted to the top level with `(used by: get, list)` annotations, because MCP clients render flat schemas reliably and unions less so.
+
+When actions disagree on a field's type, for example `fields` as a string for `get` but an object for `create`, the field becomes an `anyOf` of each shape. This matters because SDK v2's `McpServer` validates arguments against the listed schema: with only one shape, it would reject valid calls for the other actions.
 
 ## The `dispatch` flow
 

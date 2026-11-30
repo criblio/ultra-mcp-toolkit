@@ -50,46 +50,48 @@ const trimRegistry = createTrimRegistry({
 
 ## Classic stdio mode
 
+The toolkit is built on the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`).
+
 ```ts
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import { startStdioServer } from "ultra-mcp-toolkit/stdio";
 import { buildInputSchema, dispatch } from "ultra-mcp-toolkit/tool";
 
-const server = new Server({ name: "my-server-mcp", version: "1.0.0" },
-  { capabilities: { tools: {} } });
-
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: tools.map(t => ({
-    name: t.name, description: t.description,
-    inputSchema: buildInputSchema(t),
-  })),
-}));
-
-server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  const tool = tools.find(t => t.name === req.params.name);
-  if (!tool) throw new Error(`unknown tool: ${req.params.name}`);
-  const { result } = await dispatch(tool, req.params.arguments,
-    { manifest, client, trimRegistry });
-  return { content: [{ type: "text", text: JSON.stringify(result) }] };
-});
+function buildServer(): McpServer {
+  const mcp = new McpServer({ name: "my-server-mcp", version: "1.0.0" });
+  for (const tool of tools) {
+    mcp.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: fromJsonSchema(buildInputSchema(tool)) },
+      async (args) => {
+        const { result } = await dispatch(tool, args, { manifest, client, trimRegistry });
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      },
+    );
+  }
+  return mcp;
+}
 
 await startStdioServer({
-  server,
+  createServer: () => buildServer(),
   banner: "my-server-mcp ready",
   onShutdown: async () => { /* cleanup */ },
 });
 // Do NOT call process.exit() — stdio keeps the event loop alive.
 ```
 
-`startStdioServer` handles the two footguns: don't exit after `connect`, install SIGINT/SIGTERM.
+- **`createServer` is a factory.** The SDK builds one server per connection, plus one for a `server/discover` probe that it discards, so build a new server per call and keep shared state (clients, caches) outside the factory.
+- **Both protocol revisions are served:** 2025-11-25 (`initialize`) and the stateless 2026-07-28. The factory's `ctx.era` says which one an instance serves.
+- **Arguments are validated against the schema.** `McpServer` checks them against `inputSchema` before your handler runs, and answers unknown tools with `-32602`. `buildInputSchema` emits `anyOf` for a field whose type differs between actions, so every action passes.
+- **Footguns handled:** `startStdioServer` doesn't exit after startup, and installs SIGINT/SIGTERM handlers.
 
 ## Shared HTTP mode
 
 Stdio gives every MCP client its own server process. When many clients
 (for example many agent sessions on one machine) should share one
-process, boot over streamable HTTP instead. An SDK `Server` connects to a
-single transport, so the helper asks a factory for a new `Server` per
-session:
+process, boot over streamable HTTP instead. The helper asks a factory for
+a server. A 2025-11-25 client gets one per session (on its `initialize`);
+a 2026-07-28 client, which has no session, gets one per request:
 
 ```ts
 import { HttpSessionRejected, startHttpServer } from "ultra-mcp-toolkit/http";
@@ -97,20 +99,21 @@ import { HttpSessionRejected, startHttpServer } from "ultra-mcp-toolkit/http";
 await startHttpServer({
   host: "127.0.0.1",
   port: 18001,
-  // Called on each session's initialize request.
+  // Per 2025 session (on initialize) and per 2026-07-28 request.
   createServer: ({ headers }) => {
     const token = headers["my-server-token"];
     if (typeof token !== "string") throw new HttpSessionRejected("my-server-token header required");
     return buildServer(createHttpClient({ baseUrl, auth: { type: "bearer", token } }));
   },
-  // Every later request in the session must repeat these headers.
+  // Every later request in a 2025 session must repeat these headers.
   bindHeaders: ["my-server-token"],
   banner: "my-server-mcp ready",
 });
 ```
 
-- Credentials come per session from request headers, so the shared
-  process holds none of its own.
+- Credentials come from request headers (per session for 2025 clients,
+  per request for 2026-07-28 clients), so the shared process holds none
+  of its own.
 - Throw `HttpSessionRejected` from the factory to answer 401.
 - The Host header must match `allowedHosts` (default: loopback names at
   the bound port) and any Origin header must be in `allowedOrigins`
@@ -119,10 +122,13 @@ await startHttpServer({
   passes (default 0: never). A session whose client never sends
   `notifications/initialized` is closed after `initTimeoutMs` (default
   30 s).
-- Every POST body is capped at `maxBodyBytes` (default 4 MiB).
-- Responses are SSE. The SDK's JSON response mode is not used: in SDK
-  1.29.0 it keeps one internal entry per request for the life of the
-  session.
+- Every POST body is capped at `maxBodyBytes` (default 4 MiB), in both
+  revisions.
+- 2025 sessions stay stateful (not the SDK's stateless 2025 default), so
+  a server can still send server-to-client requests to those clients.
+  Their responses are SSE.
+- `bindHeaders`, `initTimeoutMs`, `idleTimeoutMs`, and `sessionCount()`
+  apply to 2025 sessions only; 2026-07-28 requests hold no session.
 - Inside a container, listen on `0.0.0.0` and publish the port on the
   host's loopback only (`-p 127.0.0.1:18001:18001`). Use the same port
   on both sides so the default Host allowlist matches.
@@ -146,7 +152,13 @@ const codeApiTool = createCodeApiTool({
   socketEnvVar: "MY_SERVER_MCP_SOCKET",
 });
 
-// Register the single code-api tool on the server and boot as normal stdio.
+// In the server factory: register the single code-api tool.
+mcp.registerTool(
+  codeApiTool.definition.name,
+  { description: codeApiTool.definition.description, inputSchema: fromJsonSchema(codeApiTool.definition.inputSchema) },
+  async () => ({ content: [{ type: "text", text: JSON.stringify(codeApiTool.buildResponse(ctx)) }] }),
+);
+// Boot the bridge once, outside the factory: it is per process.
 ```
 
 How it works:

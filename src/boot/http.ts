@@ -1,8 +1,14 @@
 // Streamable-HTTP MCP-server startup helper.
 //
-// One process serves many MCP clients. Each session gets its own
-// `Server` from `createServer`, because an SDK `Server` connects to a
-// single transport.
+// One process serves many MCP clients, in both protocol eras:
+//   - 2025-11-25 clients open a session with `initialize`. Each session
+//     gets its own server from `createServer`, kept for the session.
+//     Sessions stay stateful (not the SDK's stateless 2025 default) so a
+//     server can still send server-to-client requests, which is how
+//     `inputRequired` reaches 2025 clients.
+//   - 2026-07-28 clients send self-contained requests with no session.
+//     `createServer` runs for every request, so credentials are checked
+//     per request.
 //
 // A local HTTP listener also needs checks that stdio never did:
 //   1. Host and Origin allowlists. Without them a web page can reach a
@@ -13,9 +19,7 @@
 //   3. A body limit on every POST. The SDK transport buffers request
 //      bodies without one.
 //
-// Responses use SSE, the SDK default. In SDK 1.29.0 the JSON response
-// mode never removes its per-request stream entry, so a long-lived
-// session would grow without bound.
+// 2025 session responses use SSE, the SDK default.
 
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -25,13 +29,24 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+  toWebRequest,
+} from "@modelcontextprotocol/node";
+import {
+  createMcpHandler,
+  isInitializeRequest,
+  isLegacyRequest,
+  type McpRequestContext,
+  type McpServer,
+} from "@modelcontextprotocol/server";
 
 export interface HttpSessionContext {
-  // Headers of the initialize request that opened the session.
+  // Headers of the request: the `initialize` that opens a 2025 session,
+  // or each 2026-07-28 request.
   headers: IncomingHttpHeaders;
+  era: McpRequestContext["era"];
 }
 
 // Throw from `createServer` to refuse a session, e.g. when the
@@ -44,8 +59,9 @@ export class HttpSessionRejected extends Error {
 }
 
 export interface HttpBootOpts {
-  // Called once per session, on its initialize request.
-  createServer: (ctx: HttpSessionContext) => Server | Promise<Server>;
+  // Called once per 2025 session (on its initialize request) and once
+  // per 2026-07-28 request. Throw HttpSessionRejected to answer 401.
+  createServer: (ctx: HttpSessionContext) => McpServer | Promise<McpServer>;
   // Default "127.0.0.1". Use "0.0.0.0" only inside a container whose
   // port is published on the host's loopback.
   host?: string;
@@ -60,7 +76,8 @@ export interface HttpBootOpts {
   // other than browsers send no Origin, so any Origin is refused.
   allowedOrigins?: string[];
   // Header names (case-insensitive) whose initialize-request values
-  // every later request in the session must repeat exactly.
+  // every later request in a 2025 session must repeat exactly.
+  // 2026-07-28 requests have no session; createServer sees each one.
   bindHeaders?: string[];
   // Close a session whose client has not sent `notifications/initialized`
   // this long after initialize. Default 30 s. 0 disables.
@@ -80,13 +97,14 @@ export interface HttpBootOpts {
 export interface HttpServerHandle {
   url: string;
   port: number;
+  // Open 2025 sessions. 2026-07-28 requests hold no session.
   sessionCount(): number;
   // Idempotent. Also removes the signal handlers.
   close(): Promise<void>;
 }
 
 interface Session {
-  transport: StreamableHTTPServerTransport;
+  transport: NodeStreamableHTTPServerTransport;
   bound: Map<string, string>;
   lastSeen: number;
 }
@@ -143,26 +161,28 @@ export async function startHttpServer(opts: HttpBootOpts): Promise<HttpServerHan
     }
 
     if (req.method !== "POST") throw new HttpError(400, "Missing Mcp-Session-Id header");
+    checkContentType(req.headers);
+    const body = await readJson(req, maxBodyBytes);
+    // A 2026-07-28 request carries a per-request envelope; anything
+    // without one is 2025 traffic.
+    if (!(await isLegacyRequest(await toWebRequest(req, body), body))) {
+      await serveModern(req, res, body);
+      return;
+    }
+
     // Checked here as well as in the SDK so a request it would refuse
     // never reaches `createServer`.
-    checkPostHeaders(req.headers);
-    const body = await readJson(req, maxBodyBytes);
+    checkAccept(req.headers);
     if (!isInitializeRequest(body)) {
       throw new HttpError(400, "A request without Mcp-Session-Id must be an initialize request");
     }
 
-    let server: Server;
-    try {
-      server = await opts.createServer({ headers: req.headers });
-    } catch (err) {
-      if (err instanceof HttpSessionRejected) throw new HttpError(401, err.message);
-      throw err;
-    }
+    const server = await createServerOr401({ headers: req.headers, era: "legacy" });
 
     const bound = new Map(bindHeaders.map((name) => [name, headerValue(req.headers, name) ?? ""]));
     let initialized = false;
     let initTimer: NodeJS.Timeout | undefined;
-    const transport = new StreamableHTTPServerTransport({
+    const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (id) => {
         if (closing) return;
@@ -182,12 +202,13 @@ export async function startHttpServer(opts: HttpBootOpts): Promise<HttpServerHan
       const id = transport.sessionId;
       if (id !== undefined && sessions.get(id)?.transport === transport) sessions.delete(id);
     };
-    const previousOnInitialized = server.oninitialized;
-    server.oninitialized = () => {
+    const low = server.server;
+    const previousOnInitialized = low.oninitialized;
+    low.oninitialized = () => {
       initialized = true;
       clearTimeout(initTimer);
       // Returned so the SDK routes a rejected async handler to onerror.
-      return previousOnInitialized?.call(server);
+      return previousOnInitialized?.call(low);
     };
 
     await server.connect(transport);
@@ -201,6 +222,28 @@ export async function startHttpServer(opts: HttpBootOpts): Promise<HttpServerHan
       if (id === undefined || sessions.get(id)?.transport !== transport) {
         await transport.close().catch(() => {});
       }
+    }
+  }
+
+  async function createServerOr401(ctx: HttpSessionContext): Promise<McpServer> {
+    try {
+      return await opts.createServer(ctx);
+    } catch (err) {
+      if (err instanceof HttpSessionRejected) throw new HttpError(401, err.message);
+      throw err;
+    }
+  }
+
+  // One server per request. Built here rather than in the SDK handler's
+  // factory so a rejected credential still answers 401.
+  async function serveModern(req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void> {
+    const server = await createServerOr401({ headers: req.headers, era: "modern" });
+    const handler = createMcpHandler(() => server, { legacy: "reject" });
+    try {
+      await toNodeHandler(handler)(req, res, body);
+    } finally {
+      await handler.close().catch(() => {});
+      await server.close().catch(() => {});
     }
   }
 
@@ -304,13 +347,17 @@ function headerValue(headers: IncomingHttpHeaders, name: string): string | undef
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
-function checkPostHeaders(headers: IncomingHttpHeaders): void {
+function checkContentType(headers: IncomingHttpHeaders): void {
+  if (!(headerValue(headers, "content-type") ?? "").includes("application/json")) {
+    throw new HttpError(415, "Content-Type must be application/json");
+  }
+}
+
+// 2025 sessions answer over SSE, so their clients must accept both.
+function checkAccept(headers: IncomingHttpHeaders): void {
   const accept = headerValue(headers, "accept") ?? "";
   if (!accept.includes("application/json") || !accept.includes("text/event-stream")) {
     throw new HttpError(406, "Client must accept both application/json and text/event-stream");
-  }
-  if (!(headerValue(headers, "content-type") ?? "").includes("application/json")) {
-    throw new HttpError(415, "Content-Type must be application/json");
   }
 }
 
