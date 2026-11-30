@@ -22,6 +22,7 @@ src/
   config/      env-var parsing helpers
   core/        manifest, trim, trim-registry, sandbox, page-cache, LRU
   schemas/     shared Zod schemas (positiveInt, etc.)
+  skills/      skill-directory reader, manifest drift check (serving is the SDK's)
   tool/        consolidated-tool dispatcher (dispatch, buildInputSchema)
   trim/        mutation-ack envelope
   types/       SandboxResult, ref types

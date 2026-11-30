@@ -139,6 +139,7 @@ Import what you need; prefer subpaths over the umbrella `ultra-mcp-toolkit` impo
 | `ultra-mcp-toolkit/mutation-ack`   | `createMutationAck` — minimal mutation acknowledgement envelope (`{ ok, kind, id, url }`).                                                                                                             |
 | `ultra-mcp-toolkit/stdio`          | `startStdioServer` — MCP stdio boot helper over a server factory. Serves both protocol revisions (2025-11-25 and 2026-07-28); hides the "don't `process.exit` after connect" + SIGINT/SIGTERM footguns.                                                                                  |
 | `ultra-mcp-toolkit/http`           | `startHttpServer` — streamable-HTTP boot helper so one process serves many clients. 2025 clients get a server per session, 2026-07-28 clients one per request, from a factory that sees the request headers; Host/Origin allowlists; `bindHeaders`. |
+| `ultra-mcp-toolkit/skills`         | `readSkillDir` + `checkSkillAgainstManifest`: read a skill directory and fail CI when its CLI examples name unknown operations or flags. Serving the skill is the SDK's (`loadSkills(dir).attach(mcp)`); `createCli({ skillDir })` installs the same directory, with `install-skill --check`. |
 | `ultra-mcp-toolkit/schemas`        | Shared Zod schemas (`positiveInt`, etc.).                                                                                                                                                              |
 | `ultra-mcp-toolkit/agent-safety`   | Defense-in-depth validators for autonomous-agent harnesses: `resolveSafePath`, `verifyResolvedRealpath`, `isProtectedPath`, `SafetyChecker`. Caller-extensible denylist + harmful/secret/shell scans.   |
 | `ultra-mcp-toolkit/agent-tools`    | Pre-built Vercel-AI `tool({...})` factories wired through `agent-safety`: `createFileTools`, `createGitTools`, `createGitHubTools`, `createTestTools`. Optional peers: `ai`, `@octokit/rest`, `zod`.    |
@@ -233,6 +234,8 @@ await dispatch(
 ## Status
 
 `v0.9` — Bridge discovery: `bootCodeApi` publishes its socket address and `createCli` finds it when the socket env var is unset or stale (host shells don't inherit it from the MCP server). Adds `<cli> status`, clearer can't-connect errors, and the `codeApiToolName` / `discovery` options. Opt out with `ULTRA_MCP_DISCOVERY=0` or `discovery: false`.
+
+`v1.1` — Adds `skills` (`readSkillDir`, `checkSkillAgainstManifest`), multi-file `install-skill` via `createCli({ skillDir })`, and `install-skill --check`. Serving uses the SDK's `loadSkills` + `attach`. `skillContent` + `skillSlug` callers are unchanged.
 
 `v1.0` — Moves to the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`). Breaking: `startStdioServer` and `startHttpServer` take a `createServer` factory that returns an `McpServer` (register tools with `registerTool` + `fromJsonSchema(buildInputSchema(tool))`). Both serve the 2025-11-25 and stateless 2026-07-28 protocol revisions. `buildInputSchema` now emits `anyOf` for fields whose type differs between actions, since v2 validates arguments against the schema. `zod` peer is `^4.2`.
 
