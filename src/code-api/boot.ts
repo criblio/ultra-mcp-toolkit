@@ -11,6 +11,7 @@ import type { Client } from "../client/index.js";
 import type { ExecuteFn, Manifest } from "../core/manifest.js";
 import type { SandboxInstance } from "../core/sandbox.js";
 import type { TrimRegistry } from "../core/trim-registry.js";
+import { publishBridgeAddress, type DiscoveryOpts } from "../bridge/discovery.js";
 import { startBridge, type BridgeServer } from "../bridge/server.js";
 import type { CodeApiToolContext } from "./tool.js";
 
@@ -36,6 +37,11 @@ export interface BootCodeApiOpts {
   disabledActions?: readonly string[];
   // Optional execute hook for multi-API routing.
   execute?: ExecuteFn;
+  // Publish the bridge address so the CLI can find it without the
+  // socket env var (see bridge/discovery.ts). On by default, keyed by
+  // `socketEnvVar`; false turns it off. `rootDir` / `env` / `cwd` are
+  // for tests.
+  discovery?: false | Omit<DiscoveryOpts, "namespace">;
   // When false, skip the cleanup-stale-sessions sweep at startup.
   // Defaults to true. Tests turn this off to avoid touching siblings
   // of their session dir.
@@ -61,10 +67,26 @@ export async function bootCodeApi(
     execute: opts.execute,
   });
 
-  // Place the socket in the *server* env so any subprocess (Claude
-  // Code's Bash tool, a direct CLI invocation) inherits it without
-  // the user having to configure anything.
+  // Children of the server process inherit this. Host shells are
+  // siblings, not children, so they find the bridge through discovery.
   process.env[opts.socketEnvVar] = bridge.address;
+
+  if (opts.discovery !== false) {
+    try {
+      const published = await publishBridgeAddress(bridge.address, {
+        ...opts.discovery,
+        namespace: opts.socketEnvVar,
+      });
+      const close = bridge.close.bind(bridge);
+      bridge.close = async () => {
+        await published.remove().catch(() => {});
+        await close();
+      };
+    } catch (err) {
+      // Discovery is a convenience; the env var prefix still works.
+      process.stderr.write(`code-api: bridge discovery unavailable: ${(err as Error).message}\n`);
+    }
+  }
 
   return {
     bridge,

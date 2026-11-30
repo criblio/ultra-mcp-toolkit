@@ -14,3 +14,15 @@ export {
   type StartBridgeOpts,
 } from "./server.js";
 export { callBridge, parseSocketAddress } from "./client.js";
+export {
+  publishBridgeAddress,
+  discoverBridgeAddress,
+  bridgeAddressGone,
+  discoveryDisabled,
+  DEFAULT_SESSION_ENV_VARS,
+  DISCOVERY_OPT_OUT_ENV,
+  type DiscoveryOpts,
+  type DiscoveryRecord,
+  type DiscoveredBridge,
+  type PublishedBridge,
+} from "./discovery.js";

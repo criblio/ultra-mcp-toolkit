@@ -29,14 +29,14 @@ export function topLevelHelp(options: TopLevelHelpOptions): string {
 
   const directEnvLine =
     options.directModeEnvVars && options.directModeEnvVars.length > 0
-      ? `  direct   ${options.socketEnvVar} unset → read ${options.directModeEnvVars.join("/")} from env\n           (or .env.local) and call the API directly. No server required.`
-      : `  direct   ${options.socketEnvVar} unset → call the API directly via this CLI's own env.`;
+      ? `  direct   no server found → read ${options.directModeEnvVars.join("/")} from env\n           (or .env.local) and call the API directly. No server required.`
+      : `  direct   no server found → call the API directly via this CLI's own env.`;
 
   const lines: string[] = [
     `${options.cliName} — call operations from a shell.`,
     "",
     "Two modes (auto-selected from env):",
-    `  bridge   ${options.socketEnvVar} set → forward to a running MCP server.`,
+    `  bridge   ${options.socketEnvVar} set, or a running MCP server found for this\n           session → forward to it. \`status\` shows which.`,
     directEnvLine,
     "",
     "Usage:",

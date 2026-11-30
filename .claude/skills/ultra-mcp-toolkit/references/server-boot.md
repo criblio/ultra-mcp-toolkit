@@ -150,10 +150,25 @@ const codeApiTool = createCodeApiTool({
 ```
 
 How it works:
-1. `bootCodeApi` opens a Unix-socket bridge (loopback TCP on Windows) and exports `MY_SERVER_MCP_SOCKET` into the bundled CLI's env.
+1. `bootCodeApi` opens a Unix-socket bridge (loopback TCP on Windows), sets `MY_SERVER_MCP_SOCKET` in the server's own env, and publishes the address for discovery.
 2. The MCP host sees one tool (`my_server_code_api`).
 3. The model writes shell snippets that invoke `my-server-cli issue.get --issueIdOrKey PROJ-1`.
-4. The CLI sees the socket env, dispatches over the bridge into the running server, returns `{ summary, ref }`.
+4. The CLI finds the bridge, dispatches over it into the running server, and returns `{ summary, ref }`.
+
+### How the CLI finds the bridge
+
+Host shells are siblings of the MCP server, not children. Claude Code's Bash tool, for example, starts its own shells. So they don't inherit `MY_SERVER_MCP_SOCKET`. The CLI resolves the address in this order:
+
+1. **`MY_SERVER_MCP_SOCKET`, while its socket exists.**
+2. **Discovery.**
+   - `bootCodeApi` writes a record for its bridge into a private per-user directory under tmpdir. It's keyed by the host session id (`CLAUDE_CODE_SESSION_ID` by default; configurable with `discovery.sessionEnvVars`) and by the server's working directory.
+   - The CLI looks up its own session first, then walks up from its cwd. It uses only records whose server process is alive.
+   - A stale env var (the server restarted) falls through to discovery, and the CLI prints a one-line note.
+3. **Direct mode** (`callDirect`), if the server provides it.
+
+Agents therefore don't need the env var prefix. Pass `codeApiToolName: "my_server_code_api"` to `createCli` so its errors tell the agent what to call when nothing is reachable. `my-server-cli status` shows which path it would take, without calling the API.
+
+Set `ULTRA_MCP_DISCOVERY=0` in your CLI test suite. Otherwise a CLI under test, run inside a developer's Claude Code session, can find and call their real running server. `discovery: false` on `bootCodeApi` or `createCli` turns it off in code.
 
 ## The bundled CLI
 
@@ -198,4 +213,4 @@ The `skillContent` body should describe *this server's* tools and patterns — n
 - **Stdout writes in stdio mode** are interpreted as MCP JSON-RPC frames. Use stderr for logs/banners.
 - **The manifest must be JSON-serializable.** No functions, no closures — the CLI bridge passes it across processes.
 - **`cliPath` for `bootCodeApi` must be absolute.** Relative paths break under different CWDs.
-- **The bridge socket lives in the OS temp dir** with a hash of the working dir. Killing the parent unlinks it; orphaned sockets are cleaned on next boot.
+- **The bridge socket lives in the session cache dir under the OS temp dir**, keyed by the server's session id (its pid by default), so a restarted server gets a new address. The CLI's discovery finds the new one; an old `<SOCKET_ENV>=...` prefix gets a note and is replaced.

@@ -127,7 +127,7 @@ Import what you need; prefer subpaths over the umbrella `ultra-mcp-toolkit` impo
 | `ultra-mcp-toolkit/trim-registry`  | Type-safe string-keyed registry of trim functions (`createTrimRegistry`).                                                                                                                              |
 | `ultra-mcp-toolkit/tool`           | Consolidated-tool dispatcher (`dispatch`, `buildInputSchema`). Includes the `full: true` escape hatch. `ToolError` alias of `DispatchError`.                                                           |
 | `ultra-mcp-toolkit/code-api`       | `bootCodeApi` (server startup glue) + `createCodeApiTool` (single MCP tool exposed in code-api mode).                                                                                                  |
-| `ultra-mcp-toolkit/bridge`         | IPC socket bridge for code-api. `startBridge` (server), `callBridge` (client). Unix socket on POSIX, loopback TCP on Windows.                                                                          |
+| `ultra-mcp-toolkit/bridge`         | IPC socket bridge for code-api. `startBridge` (server), `callBridge` (client). `publishBridgeAddress` / `discoverBridgeAddress` let the CLI find a running server without the socket env var. Unix socket on POSIX, loopback TCP on Windows.                                                                          |
 | `ultra-mcp-toolkit/cli`            | CLI scaffolding (`createCli`): argv parser, help renderer, install-skill subcommand, bridge dispatch, direct-mode hook.                                                                                |
 | `ultra-mcp-toolkit/client`         | Generic `Client` interface (get/post/put/delete). Servers provide their own concrete implementations.                                                                                                  |
 | `ultra-mcp-toolkit/http-client`    | `createHttpClient` — opinionated `Client` over `undici.request`. Handles redirects, basic/bearer/custom auth, 204 → `{}`. Opt-in `retry` switches to the pooled transport.                             |
@@ -231,6 +231,8 @@ await dispatch(
 </details>
 
 ## Status
+
+`v0.8` — Bridge discovery: `bootCodeApi` publishes its socket address and `createCli` finds it when the socket env var is unset or stale (host shells don't inherit it from the MCP server). Adds `<cli> status`, clearer can't-connect errors, and the `codeApiToolName` / `discovery` options. Opt out with `ULTRA_MCP_DISCOVERY=0` or `discovery: false`.
 
 `v0.7` — Adds `http` (`startHttpServer`): a streamable-HTTP boot helper so one server process can serve many MCP clients, each session with its own `Server` and its own credentials. Pure addition: no existing API changes.
 
