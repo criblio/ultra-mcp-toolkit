@@ -1,6 +1,6 @@
 {
   "name": "ultra-mcp-toolkit",
-  "version": "0.9.1",
+  "version": "1.0.0",
   "description": "Shared toolkit for building token-efficient Model Context Protocol (MCP) servers — operation manifest, response trimming, disk sandbox, code-api/CLI bridge, SKILL.md installer.",
   "type": "module",
   "publishConfig": {
@@ -138,13 +138,14 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "undici": "^6.29.1"
   },
   "peerDependencies": {
     "@octokit/rest": "^22.0.0",
     "ai": "^6.0.0",
-    "zod": "^4.0.0"
+    "zod": "^4.2.0"
   },
   "peerDependenciesMeta": {
     "@octokit/rest": {
@@ -158,6 +159,7 @@
     }
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
     "@octokit/rest": "^22.0.1",
     "@types/node": "^25.6.0",
     "ai": "^6.0.182",

@@ -1,10 +1,8 @@
 import { request } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import {
   HttpSessionRejected,
   startHttpServer,
@@ -27,14 +25,11 @@ const INITIALIZED = { jsonrpc: "2.0", method: "notifications/initialized" };
 const LIST_TOOLS = { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} };
 
 // Answers `whoami` with the test-token header its session opened with.
-function tokenEchoServer(ctx: HttpSessionContext, onCall?: () => void): Server {
+function tokenEchoServer(ctx: HttpSessionContext, onCall?: () => void): McpServer {
   const token = ctx.headers["test-token"];
   if (typeof token !== "string") throw new HttpSessionRejected("test-token header required");
-  const server = new Server({ name: "echo", version: "0" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [{ name: "whoami", inputSchema: { type: "object" as const } }],
-  }));
-  server.setRequestHandler(CallToolRequestSchema, async () => {
+  const server = new McpServer({ name: "echo", version: "0" });
+  server.registerTool("whoami", { inputSchema: fromJsonSchema({ type: "object" }) }, async () => {
     onCall?.();
     return { content: [{ type: "text", text: token }] };
   });
@@ -147,6 +142,59 @@ describe("startHttpServer", () => {
     expect(h.sessionCount()).toBe(1);
     await alice.client.close();
     await bob.client.close();
+  });
+
+  it("serves a 2026-07-28 client statelessly, building a server per request", async () => {
+    const eras: string[] = [];
+    const h = await start({
+      createServer: (ctx) => {
+        eras.push(`${ctx.era}:${ctx.headers["test-token"]}`);
+        return tokenEchoServer(ctx);
+      },
+    });
+    const client = new Client(
+      { name: "test", version: "0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(h.url), {
+        requestInit: { headers: { "test-token": "carol" } },
+      }),
+    );
+    expect(client.getProtocolEra()).toBe("modern");
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["whoami"]);
+    const result = await client.callTool({ name: "whoami", arguments: {} });
+    expect(result.content).toEqual([{ type: "text", text: "carol" }]);
+    // No session to hold; every request reached createServer with its headers.
+    expect(h.sessionCount()).toBe(0);
+    expect(eras.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(eras)).toEqual(new Set(["modern:carol"]));
+    await client.close();
+  });
+
+  it("refuses a 2026-07-28 request whose credentials createServer rejects", async () => {
+    const h = await start();
+    const client = new Client(
+      { name: "test", version: "0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await expect(client.connect(new StreamableHTTPClientTransport(new URL(h.url)))).rejects.toThrow();
+    expect(h.sessionCount()).toBe(0);
+  });
+
+  it("negotiates the newest era with an auto-negotiating client", async () => {
+    const h = await start();
+    const client = new Client({ name: "test", version: "0" }, { versionNegotiation: { mode: "auto" } });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(h.url), {
+        requestInit: { headers: { "test-token": "dave" } },
+      }),
+    );
+    expect(client.getProtocolEra()).toBe("modern");
+    expect((await client.callTool({ name: "whoami", arguments: {} })).content).toEqual([
+      { type: "text", text: "dave" },
+    ]);
+    await client.close();
   });
 
   it("keeps an SDK client's session past initTimeoutMs once the handshake completes", async () => {
@@ -353,12 +401,12 @@ describe("startHttpServer", () => {
   });
 
   it("calls a consumer's oninitialized with the server as this", async () => {
-    let created: Server | undefined;
+    let created: McpServer | undefined;
     let seen: unknown;
     const h = await start({
       createServer: (ctx) => {
         created = tokenEchoServer(ctx);
-        created.oninitialized = function (this: unknown) {
+        created.server.oninitialized = function (this: unknown) {
           seen = this;
         };
         return created;
@@ -370,7 +418,7 @@ describe("startHttpServer", () => {
     const client = new Client({ name: "test", version: "0" });
     await client.connect(transport);
     await vi.waitFor(() => expect(seen).toBeDefined());
-    expect(seen).toBe(created);
+    expect(seen).toBe(created?.server);
     await client.close();
   });
 
@@ -379,10 +427,10 @@ describe("startHttpServer", () => {
     const h = await start({
       createServer: (ctx) => {
         const server = tokenEchoServer(ctx);
-        server.oninitialized = async () => {
+        server.server.oninitialized = async () => {
           throw new Error("consumer failed");
         };
-        server.onerror = (err) => errors.push(err);
+        server.server.onerror = (err: Error) => errors.push(err);
         return server;
       },
     });
@@ -398,14 +446,14 @@ describe("startHttpServer", () => {
   });
 
   it("closes the transport when handleRequest throws during initialize", async () => {
-    let created: Server | undefined;
+    let created: McpServer | undefined;
     const h = await start({
       createServer: (ctx) => {
         const server = tokenEchoServer(ctx);
         const connect = server.connect.bind(server);
         server.connect = async (transport) => {
           await connect(transport);
-          (transport as StreamableHTTPServerTransport).handleRequest = async () => {
+          (transport as NodeStreamableHTTPServerTransport).handleRequest = async () => {
             throw new Error("transport failed");
           };
         };
@@ -418,12 +466,12 @@ describe("startHttpServer", () => {
       body: JSON.stringify(INITIALIZE),
     });
     expect(res.status).toBe(500);
-    expect(created?.transport).toBeUndefined();
+    expect(created?.server.transport).toBeUndefined();
     expect(h.sessionCount()).toBe(0);
   });
 
   it("closes the transport of an initialize that ends without a registered session", async () => {
-    let created: Server | undefined;
+    let created: McpServer | undefined;
     let closing: Promise<void> | undefined;
     const h = await start({
       createServer: (ctx) => {
@@ -444,7 +492,7 @@ describe("startHttpServer", () => {
     }).catch(() => undefined);
     await closing;
     handle = undefined;
-    await vi.waitFor(() => expect(created?.transport).toBeUndefined());
+    await vi.waitFor(() => expect(created?.server.transport).toBeUndefined());
     expect(h.sessionCount()).toBe(0);
   });
 
@@ -489,7 +537,7 @@ describe("startHttpServer", () => {
     const gate = new Promise<void>((resolve) => (release = resolve));
     let entered!: () => void;
     const factoryEntered = new Promise<void>((resolve) => (entered = resolve));
-    let created: Server | undefined;
+    let created: McpServer | undefined;
     const h = await start({
       createServer: async (ctx) => {
         entered();
@@ -511,7 +559,7 @@ describe("startHttpServer", () => {
     await sleep(20);
 
     expect(created).toBeDefined();
-    expect(created?.transport).toBeUndefined();
+    expect(created?.server.transport).toBeUndefined();
     expect(h.sessionCount()).toBe(0);
   });
 

@@ -101,7 +101,7 @@ Unless the user explicitly asks. This applies to skill content too.
 
 ## Don'ts
 
-- Don't add a runtime dependency without checking the bundle impact. Toolkit deps stay minimal (`@modelcontextprotocol/sdk`, `undici`; `zod` is a peer).
+- Don't add a runtime dependency without checking the bundle impact. Toolkit deps stay minimal (`@modelcontextprotocol/server` and `@modelcontextprotocol/node` from the MCP SDK v2, `undici`; `zod` is a peer).
 - Don't introduce model-side chunking. If a response needs paging or filtering, the server does it deterministically.
 - Don't break public exports across minor versions. Add new subpaths; rename via deprecation cycles.
 - Don't put functions or closures in the manifest's `meta` — it must JSON-serialize.

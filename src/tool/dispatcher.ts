@@ -115,6 +115,9 @@ export function mergeActionSchemas(
   // description ("used by: get, list"). Helps the LLM pick which
   // fields to send for a given action.
   const fieldToActions: Record<string, string[]> = {};
+  // Each distinct schema a field has across actions, keyed by its JSON
+  // without the description.
+  const fieldVariants: Record<string, Map<string, Record<string, unknown>>> = {};
 
   for (const [actionName, action] of Object.entries(actions)) {
     if (!action.schema) continue;
@@ -136,14 +139,29 @@ export function mergeActionSchemas(
       if (fieldName === "action") continue;
       if (!fieldToActions[fieldName]) fieldToActions[fieldName] = [];
       fieldToActions[fieldName].push(actionName);
-      // First action to declare a field wins. In practice fields
-      // shared across actions should have matching definitions (same
-      // type, same description); this is a defensive default rather
-      // than a correctness mechanism.
-      if (!properties[fieldName]) {
-        properties[fieldName] = { ...fieldSchema };
+      const { description: _description, ...shape } = fieldSchema;
+      const variants = (fieldVariants[fieldName] ??= new Map());
+      const key = JSON.stringify(shape);
+      if (!variants.has(key)) variants.set(key, shape);
+      // The first description wins.
+      if (!properties[fieldName] && typeof fieldSchema.description === "string") {
+        properties[fieldName] = { description: fieldSchema.description };
       }
     }
+  }
+
+  // A field shared by actions with different types (e.g. `fields` as a
+  // string for `get`, an object for `create`) becomes an `anyOf` of each
+  // shape. Taking just the first shape would make clients that validate
+  // against the schema (SDK v2's McpServer does) reject valid calls for
+  // the other actions.
+  for (const [field, variants] of Object.entries(fieldVariants)) {
+    const shapes = [...variants.values()];
+    const description = properties[field]?.description;
+    properties[field] = {
+      ...(shapes.length === 1 ? shapes[0] : { anyOf: shapes }),
+      ...(description !== undefined ? { description } : {}),
+    };
   }
 
   // Annotate each non-action field with its applicable actions.
