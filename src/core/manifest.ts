@@ -46,6 +46,20 @@ export interface ParamSpec {
 //                than an object.
 export type BodyShape = "object" | "rawString";
 
+// How to ask the user before running an operation that the server's
+// confirm list names (see `/confirm`). Plain data, like the rest of the
+// manifest. Which operations need confirming is the user's
+// configuration, not the manifest's.
+export interface ConfirmSpec {
+  // Prompt shown to the user. `{param}` placeholders are filled from
+  // the call's arguments. Defaults to the operation name, description,
+  // and scalar arguments.
+  message?: string;
+  // Argument the user must type back to confirm, e.g. "issueIdOrKey".
+  // Without it, confirming is a single checkbox.
+  typeToConfirm?: string;
+}
+
 // Per-server metadata bag. The SDK ignores its contents; servers use
 // it to drive their own `ExecuteFn` (e.g. jira marks operations with
 // `meta: { isAgile: true }` to route to the agile API base URL).
@@ -73,6 +87,8 @@ export interface Operation {
   // Server-specific routing hints. SDK is agnostic. Servers consume
   // via `ExecuteFn`.
   meta?: OperationMeta;
+  // How to ask the user, when the operation is on the confirm list.
+  confirm?: ConfirmSpec;
 }
 
 export type Manifest = readonly Operation[];

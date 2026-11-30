@@ -12,6 +12,7 @@ export {
   type BridgeAddress,
   type DefaultBridgeAddressOpts,
   type StartBridgeOpts,
+  type BridgeConfirmOpts,
 } from "./server.js";
 export { callBridge, parseSocketAddress } from "./client.js";
 export {

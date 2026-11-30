@@ -33,6 +33,10 @@ export interface CreateCodeApiToolOpts {
   // Override the rendered tool description. Defaults to a generic
   // template using the cliBinaryName.
   description?: string;
+  // Add the optional `confirm: { operation, args }` input, which the
+  // server answers with `confirmForCodeApi` (see /confirm). Use it when
+  // the bridge enforces a confirm list.
+  confirm?: boolean;
 }
 
 export interface CodeApiToolDefinition {
@@ -40,8 +44,8 @@ export interface CodeApiToolDefinition {
   description: string;
   inputSchema: {
     type: "object";
-    properties: Record<string, never>;
-    required: never[];
+    properties: Record<string, unknown>;
+    required: string[];
     additionalProperties: false;
   };
 }
@@ -80,7 +84,21 @@ export function createCodeApiTool(
     description,
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: opts.confirm
+        ? {
+            confirm: {
+              type: "object",
+              description:
+                "Only when the CLI says an operation needs confirmation: asks the user, then returns a single-use confirmToken for --confirm-token.",
+              properties: {
+                operation: { type: "string" },
+                args: { type: "object", additionalProperties: true },
+              },
+              required: ["operation"],
+              additionalProperties: false,
+            },
+          }
+        : {},
       required: [],
       additionalProperties: false,
     },

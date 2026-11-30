@@ -140,6 +140,7 @@ Import what you need; prefer subpaths over the umbrella `ultra-mcp-toolkit` impo
 | `ultra-mcp-toolkit/stdio`          | `startStdioServer` — MCP stdio boot helper over a server factory. Serves both protocol revisions (2025-11-25 and 2026-07-28); hides the "don't `process.exit` after connect" + SIGINT/SIGTERM footguns.                                                                                  |
 | `ultra-mcp-toolkit/http`           | `startHttpServer` — streamable-HTTP boot helper so one process serves many clients. 2025 clients get a server per session, 2026-07-28 clients one per request, from a factory that sees the request headers; Host/Origin allowlists; `bindHeaders`. |
 | `ultra-mcp-toolkit/skills`         | `readSkillDir` + `checkSkillAgainstManifest`: read a skill directory and fail CI when its CLI examples name unknown operations or flags. Serving the skill is the SDK's (`loadSkills(dir).attach(mcp)`); `createCli({ skillDir })` installs the same directory, with `install-skill --check`. |
+| `ultra-mcp-toolkit/confirm`        | Ask the user before operations on a confirm list (`confirm_actions` from `parseToolFilterEnv`). `confirmGate` returns an `inputRequired` prompt from a tool handler (both protocol eras); code-api uses single-use tokens: the bridge refuses unconfirmed calls (`startBridge({ confirm })`), `confirmForCodeApi` asks and issues a token, the CLI passes `--confirm-token`. |
 | `ultra-mcp-toolkit/schemas`        | Shared Zod schemas (`positiveInt`, etc.).                                                                                                                                                              |
 | `ultra-mcp-toolkit/agent-safety`   | Defense-in-depth validators for autonomous-agent harnesses: `resolveSafePath`, `verifyResolvedRealpath`, `isProtectedPath`, `SafetyChecker`. Caller-extensible denylist + harmful/secret/shell scans.   |
 | `ultra-mcp-toolkit/agent-tools`    | Pre-built Vercel-AI `tool({...})` factories wired through `agent-safety`: `createFileTools`, `createGitTools`, `createGitHubTools`, `createTestTools`. Optional peers: `ai`, `@octokit/rest`, `zod`.    |
@@ -234,6 +235,8 @@ await dispatch(
 ## Status
 
 `v0.9` — Bridge discovery: `bootCodeApi` publishes its socket address and `createCli` finds it when the socket env var is unset or stale (host shells don't inherit it from the MCP server). Adds `<cli> status`, clearer can't-connect errors, and the `codeApiToolName` / `discovery` options. Opt out with `ULTRA_MCP_DISCOVERY=0` or `discovery: false`.
+
+`v1.2` — Adds `confirm`: a confirm list for destructive operations. `confirmGate` for tool handlers (SDK v2 `inputRequired`, both protocol eras; clients without prompt support follow `onUnsupported`), single-use tokens for code-api (`startBridge({ confirm })`, `createCodeApiTool({ confirm: true })`, `confirmForCodeApi`, CLI `--confirm-token`), `Operation.confirm` (`message`, `typeToConfirm`), and `confirmActions` from `parseToolFilterEnv`.
 
 `v1.1` — Adds `skills` (`readSkillDir`, `checkSkillAgainstManifest`), multi-file `install-skill` via `createCli({ skillDir })`, and `install-skill --check`. Serving uses the SDK's `loadSkills` + `attach`. `skillContent` + `skillSlug` callers are unchanged.
 

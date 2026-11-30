@@ -37,6 +37,8 @@ import { parseArgv, type ParsedArgv } from "./parse-argv.js";
 // and dispatches through `invokeAndSandbox`. The SDK provides the
 // signature; servers supply the implementation because Client
 // construction is auth-specific.
+const CONFIRM_TOKEN_FLAG = "confirm-token";
+
 export type CallDirectFn = (
   operation: string,
   args: Record<string, unknown>,
@@ -157,6 +159,12 @@ export function createCli(opts: CreateCliOpts): Cli {
     // bridge would accept and silently drop them (splitArgs records
     // them in `unknown` but the dispatcher doesn't reject), and the
     // user would never know their typo did nothing.
+    // --confirm-token is for the bridge, not the operation: it carries the
+    // user's confirmation for operations on the server's confirm list.
+    const rawToken = parsed.flags[CONFIRM_TOKEN_FLAG];
+    delete parsed.flags[CONFIRM_TOKEN_FLAG];
+    const confirmToken = Array.isArray(rawToken) ? rawToken[rawToken.length - 1] : rawToken;
+
     const known = new Set(op.params.map((p: ParamSpec) => p.name));
     const unknown = Object.keys(parsed.flags).filter((k) => !known.has(k));
     if (unknown.length > 0) {
@@ -185,7 +193,7 @@ export function createCli(opts: CreateCliOpts): Cli {
     let result: SandboxResult<unknown>;
     try {
       if (target.address) {
-        result = await callBridge(target.address, op.name, parsed.flags);
+        result = await callBridge(target.address, op.name, parsed.flags, { confirmToken });
       } else if (opts.callDirect) {
         result = await opts.callDirect(op.name, parsed.flags);
       } else {

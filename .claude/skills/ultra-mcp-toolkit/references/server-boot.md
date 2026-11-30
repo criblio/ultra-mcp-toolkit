@@ -219,6 +219,38 @@ process.exit(await cli.run(process.argv.slice(2)));
 
 The `skillContent` body should describe *this server's* tools and patterns — not toolkit internals (those are in this skill).
 
+## Confirming destructive operations
+
+Hosts grant permissions per MCP tool, so allowing a consolidated tool allows every action in it, deletes included. `disabled_actions` blocks outright. A confirm list allows an operation once the user says yes.
+
+```ts
+import { confirmGate, confirmForCodeApi, createConfirmTokens } from "ultra-mcp-toolkit/confirm";
+
+const filter = parseToolFilterEnv({ /* ... */ confirmActionsEnv: process.env.MY_CONFIRM_ACTIONS });
+const policy = { actions: filter.confirmActions ?? [], configHint: "MY_CONFIRM_ACTIONS" };
+
+// Classic tools: gate first. The handler re-runs when the answer comes back.
+mcp.registerTool(tool.name, { inputSchema }, async (args, ctx) => {
+  const gate = confirmGate(mcp, ctx, op, args, policy);
+  if (gate.kind === "ask") return gate.result;                // client shows the prompt
+  if (gate.kind === "stop") return { content: [{ type: "text", text: gate.message }], isError: true };
+  // ...dispatch...
+});
+
+// Code-api: the bridge can't ask, so it refuses listed operations without a token.
+const tokens = createConfirmTokens();
+await bootCodeApi({ /* ... */ confirm: { actions: policy.actions, tokens, toolName: "my_code_api" } });
+const codeApiTool = createCodeApiTool({ /* ... */ confirm: true });
+// In its handler: if (args.confirm) return confirmForCodeApi(mcp, ctx, args.confirm, { manifest, tokens, policy });
+```
+
+How it behaves:
+
+- **Clients with prompt support** get one prompt (a checkbox, or "type `<value>` to confirm" when the manifest entry sets `confirm.typeToConfirm`). On 2026-07-28 the client asks and retries; on 2025 sessions the SDK pushes the prompt itself.
+- **Clients without prompt support** follow `onUnsupported`: `"allow"` (the default) runs the operation as before; `"deny"` refuses it.
+- **In code-api mode** the agent gets `ConfirmationRequired` from the CLI and calls the code-api tool with `{ confirm: { operation, args } }`. That asks the user and returns a token bound to the operation and arguments. The token works once and expires after 5 minutes. The agent reruns with `--confirm-token=<token>`.
+- **Declines** come back as a message telling the agent not to retry unless the user asks.
+
 ## Common pitfalls
 
 - **`process.exit(0)` after `server.connect()`** kills the server before it handles any request. Use `startStdioServer` and don't exit.

@@ -12,7 +12,7 @@ import type { ExecuteFn, Manifest } from "../core/manifest.js";
 import type { SandboxInstance } from "../core/sandbox.js";
 import type { TrimRegistry } from "../core/trim-registry.js";
 import { publishBridgeAddress, type DiscoveryOpts } from "../bridge/discovery.js";
-import { startBridge, type BridgeServer } from "../bridge/server.js";
+import { startBridge, type BridgeConfirmOpts, type BridgeServer } from "../bridge/server.js";
 import type { CodeApiToolContext } from "./tool.js";
 
 export interface BootedCodeApi {
@@ -37,6 +37,8 @@ export interface BootCodeApiOpts {
   disabledActions?: readonly string[];
   // Optional execute hook for multi-API routing.
   execute?: ExecuteFn;
+  // Confirm list enforced at the bridge (see StartBridgeOpts.confirm).
+  confirm?: BridgeConfirmOpts;
   // Publish the bridge address so the CLI can find it without the
   // socket env var (see bridge/discovery.ts). On by default, keyed by
   // `socketEnvVar`; false turns it off. `rootDir` / `env` / `cwd` are
@@ -65,6 +67,7 @@ export async function bootCodeApi(
     trimRegistry: opts.trimRegistry,
     disabledActions: opts.disabledActions,
     execute: opts.execute,
+    confirm: opts.confirm,
   });
 
   // Children of the server process inherit this. Host shells are
