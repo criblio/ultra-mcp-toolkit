@@ -3,6 +3,7 @@
 // per-session / per-request factory serves both protocol eras, next to
 // the server's own resources.
 
+import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,6 +24,8 @@ beforeAll(async () => {
   await fs.mkdir(path.join(root, "demo", "references"), { recursive: true });
   await fs.writeFile(path.join(root, "demo", "SKILL.md"), "---\nname: demo\ndescription: Demo skill.\n---\n# Demo\n");
   await fs.writeFile(path.join(root, "demo", "references", "a.md"), "# A\n");
+  // A UTF-8 BOM: the advertised size and digest must match what is served.
+  await fs.writeFile(path.join(root, "demo", "references", "bom.md"), Buffer.from([0xef, 0xbb, 0xbf, 0x41]));
   const catalog = await loadSkills(root, { cacheHint: { ttlMs: 3_600_000, cacheScope: "public" } });
   handle = await startHttpServer({
     port: 0,
@@ -54,11 +57,22 @@ describe("SDK skills through the toolkit's HTTP factory", () => {
       skills: Array<{ uri: string; resources: unknown[] }>;
     };
     expect(list.skills.map((s) => s.uri)).toEqual(["skill://demo/SKILL.md"]);
-    expect(list.skills[0].resources).toHaveLength(2);
+    expect(list.skills[0].resources).toHaveLength(3);
     expect((await client.readResource({ uri: "skill://demo/references/a.md" })).contents[0]).toMatchObject({
       text: "# A\n",
     });
     expect((await client.readResource({ uri: "demo://things" })).contents[0]).toMatchObject({ text: "[]" });
+
+    // Advertised size/digest describe the raw bytes; the served content
+    // must be those same bytes (SDK v1-era hand-rolled serving dropped
+    // the BOM while advertising 4 bytes; review on #6).
+    const bomEntry = (list.skills[0].resources as Array<{ uri: string; size: number; digest: string }>).find((r) =>
+      r.uri.endsWith("bom.md"),
+    )!;
+    const served = (await client.readResource({ uri: bomEntry.uri })).contents[0] as { text?: string; blob?: string };
+    const bytes = served.blob !== undefined ? Buffer.from(served.blob, "base64") : Buffer.from(served.text!, "utf8");
+    expect(bytes.length).toBe(bomEntry.size);
+    expect(`sha256:${createHash("sha256").update(bytes).digest("hex")}`).toBe(bomEntry.digest);
     await client.close();
   });
 });

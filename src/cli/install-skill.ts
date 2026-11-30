@@ -73,8 +73,19 @@ export async function installSkill(opts: InstallSkillOpts): Promise<InstallSkill
   const existed = await exists(entry);
   if (existed && !opts.force) return { path: entry, action: "exists" };
 
-  for (const file of files) {
-    const target = path.join(dir, ...file.path.split("/"));
+  // A SkillDir can come from anywhere (skillDirFromFiles, a generated
+  // skill), so check every path stays inside the install directory
+  // before writing any. Writes do follow symlinks that already exist
+  // inside it, which suits skills kept in a dotfiles repo.
+  const root = path.resolve(dir);
+  const targets = files.map((file) => {
+    const target = path.resolve(root, ...file.path.split("/"));
+    if (target !== root && !target.startsWith(root + path.sep)) {
+      throw new Error(`installSkill: ${file.path} would be written outside ${root}`);
+    }
+    return { file, target };
+  });
+  for (const { file, target } of targets) {
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, file.bytes);
   }

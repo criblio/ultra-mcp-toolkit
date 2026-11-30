@@ -333,7 +333,9 @@ async function runInstallSkill(
         "Flags:",
         "  --force    overwrite an existing install",
         "  --print    print the skill's files to stdout (no write)",
-        "  --check    compare the installed copy to this version; exit 1 if stale",
+        "  --check    compare the installed copy to this version; exit 1 if any",
+        "             bundled file is missing or differs (files only in the",
+        "             installed copy are listed but don't count as stale)",
         "",
       ].join("\n"),
     );

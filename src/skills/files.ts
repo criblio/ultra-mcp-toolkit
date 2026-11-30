@@ -45,13 +45,14 @@ export async function readSkillDir(dir: string): Promise<SkillDir> {
   return { name: path.basename(root), files: sortFiles(files) };
 }
 
-// For tests and generated skills.
+// For tests and generated skills. Paths are normalized; one that would
+// leave the skill root is refused.
 export function skillDirFromFiles(name: string, files: Record<string, string | Uint8Array>): SkillDir {
   return {
     name,
     files: sortFiles(
       Object.entries(files).map(([p, content]) => ({
-        path: p,
+        path: containedPath(p),
         bytes: typeof content === "string" ? new TextEncoder().encode(content) : content,
       })),
     ),
@@ -80,6 +81,14 @@ export async function listSkillDirFiles(root: string): Promise<string[]> {
   }
   await walk("");
   return out;
+}
+
+function containedPath(p: string): string {
+  const normalized = path.posix.normalize(p.replace(/\\/g, "/"));
+  if (normalized === ".." || normalized.startsWith("../") || path.posix.isAbsolute(normalized)) {
+    throw new Error(`skill file path escapes the skill root: ${p}`);
+  }
+  return normalized;
 }
 
 function sortFiles(files: SkillDirFile[]): SkillDirFile[] {

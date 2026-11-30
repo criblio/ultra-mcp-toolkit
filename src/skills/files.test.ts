@@ -38,6 +38,18 @@ describe("readSkillDir", () => {
   });
 });
 
+describe("skillDirFromFiles", () => {
+  it("normalizes paths and refuses ones that leave the skill root", () => {
+    expect(skillDirFromFiles("d", { "SKILL.md": "x", "a/./b/../c.md": "y" }).files.map((f) => f.path)).toEqual([
+      "SKILL.md",
+      "a/c.md",
+    ]);
+    for (const bad of ["../x.md", "a/../../x.md", "/etc/passwd", "..\\x.md"]) {
+      expect(() => skillDirFromFiles("d", { "SKILL.md": "x", [bad]: "y" })).toThrow(/escapes the skill root/);
+    }
+  });
+});
+
 describe("skillText", () => {
   it("decodes text files only", () => {
     const skill = skillDirFromFiles("d", { "SKILL.md": "hi", "logo.png": new Uint8Array([1]) });

@@ -70,7 +70,8 @@ createCli({ cliName: "my-server-cli", socketEnvVar, manifest, skillDir: path.joi
 ```
 
 - `install-skill` writes every file to `~/.claude/skills/<name>/`.
-- `install-skill --check` exits 1 when the installed copy differs from this version. It lists changed files, plus files no longer in the bundle, which it never deletes.
+- `install-skill --check` exits 1 when a bundled file is missing from the installed copy or differs. It also lists installed files that aren't in the bundle; those don't count as stale, and it never deletes them.
+- Paths that would escape the install directory are refused. Writes do follow symlinks that already exist inside it, which suits skills kept in a dotfiles repo.
 - `install-skill --print` dumps the files.
 - The older `skillContent` + `skillSlug` single-string form still works.
 

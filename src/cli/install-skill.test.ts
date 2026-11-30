@@ -52,6 +52,16 @@ describe("installSkill", () => {
     expect(await read("SKILL.md")).toBe(SKILL_MD);
   });
 
+  it("refuses paths that would land outside the install directory, writing nothing", async () => {
+    const target = path.join(tmp, "demo");
+    for (const bad of ["../escaped.md", "a/../../escaped.md"]) {
+      const sneaky = { name: "demo", files: [{ path: "SKILL.md", bytes: new TextEncoder().encode(SKILL_MD) }, { path: bad, bytes: new Uint8Array([1]) }] };
+      await expect(installSkill({ skill: sneaky, targetDir: target })).rejects.toThrow(/outside/);
+    }
+    await expect(fs.access(path.join(tmp, "escaped.md"))).rejects.toThrow();
+    await expect(fs.access(path.join(target, "SKILL.md"))).rejects.toThrow();
+  });
+
   it("print mode touches nothing", async () => {
     const res = await installSkill({ skill, targetDir: path.join(tmp, "nope"), print: true });
     expect(res.action).toBe("printed");
