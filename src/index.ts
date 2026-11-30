@@ -17,6 +17,7 @@
 //   import { createMutationAck } from "ultra-mcp-toolkit/mutation-ack";
 //   import { startStdioServer } from "ultra-mcp-toolkit/stdio";
 //   import { loadSkills, registerSkills } from "ultra-mcp-toolkit/skills";
+//   import { withConfirmation, elicitConfirmation } from "ultra-mcp-toolkit/confirm";
 //   import { startHttpServer } from "ultra-mcp-toolkit/http";
 //   import { SafetyChecker, resolveSafePath } from "ultra-mcp-toolkit/agent-safety";
 //   import { createFileTools, createGitTools } from "ultra-mcp-toolkit/agent-tools";
@@ -46,5 +47,6 @@ export * from "./trim/mutation-ack.js";
 export * from "./boot/stdio.js";
 export * from "./boot/http.js";
 export * from "./skills/index.js";
+export * from "./confirm/index.js";
 export * from "./agent-safety/index.js";
 export type * from "./types/refs.js";

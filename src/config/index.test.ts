@@ -36,6 +36,17 @@ describe("parseToolFilterEnv", () => {
     expect(r).toEqual({ enabledCategories: [], disabledActions: [] });
   });
 
+  it("parses confirm actions and omits them when unset", () => {
+    const { stderr } = captureStderr();
+    const base = { enabledCategoriesEnv: undefined, disabledActionsEnv: undefined, validCategories: ["a"], stderr };
+    expect(parseToolFilterEnv({ ...base, confirmActionsEnv: " thing.delete, ,other.remove " }).confirmActions).toEqual([
+      "thing.delete",
+      "other.remove",
+    ]);
+    expect(parseToolFilterEnv({ ...base, confirmActionsEnv: "" })).not.toHaveProperty("confirmActions");
+    expect(parseToolFilterEnv(base)).not.toHaveProperty("confirmActions");
+  });
+
   it("keeps known categories, drops unknown with warning", () => {
     const { stderr, output } = captureStderr();
     const r = parseToolFilterEnv({

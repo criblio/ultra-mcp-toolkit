@@ -12,6 +12,11 @@ export interface ToolFilterConfig {
   // "issue.delete", "branching.project_settings_update". Empty = no
   // actions disabled.
   disabledActions: string[];
+  // Operations that run only after the user confirms them (see
+  // `withConfirmation`). Absent means none — `parseToolFilterEnv`
+  // omits it when empty so existing literals and equality checks on
+  // the parsed config keep working.
+  confirmActions?: string[];
 }
 
 export interface ParseToolFilterOpts {
@@ -20,6 +25,9 @@ export interface ParseToolFilterOpts {
   enabledCategoriesEnv: string | undefined;
   // Raw value of the "disabled actions" env var.
   disabledActionsEnv: string | undefined;
+  // Raw value of the "confirm actions" env var, e.g.
+  // process.env.JIRA_CONFIRM_ACTIONS.
+  confirmActionsEnv?: string | undefined;
   // Valid category names. Unknown values in the env are dropped with
   // a stderr warning rather than thrown — a typo shouldn't crash the
   // server.
@@ -70,9 +78,11 @@ export function parseToolFilterEnv(
     }
   }
 
+  const confirmActions = splitCsv(opts.confirmActionsEnv);
   return {
     enabledCategories,
     disabledActions: splitCsv(opts.disabledActionsEnv),
+    ...(confirmActions.length > 0 ? { confirmActions } : {}),
   };
 }
 

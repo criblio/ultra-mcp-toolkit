@@ -20,6 +20,7 @@ src/
   client/      Client interface + bundled HTTP client + transport
   code-api/    bootCodeApi + createCodeApiTool (single-MCP-tool mode)
   config/      env-var parsing helpers
+  confirm/     ask the user (via elicitation) before configured operations run
   core/        manifest, trim, trim-registry, sandbox, page-cache, LRU
   schemas/     shared Zod schemas (positiveInt, etc.)
   skills/      MCP skills extension: load, serve, drift-check skill dirs

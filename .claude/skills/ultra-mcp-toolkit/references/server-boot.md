@@ -193,6 +193,33 @@ process.exit(await cli.run(process.argv.slice(2)));
 
 The skill should describe *this server's* tools and patterns, not toolkit internals (those are in this skill). See [skills.md](skills.md) for serving the same directory over the MCP skills extension.
 
+## Confirming destructive operations
+
+Hosts grant permissions per MCP tool, so allowing a consolidated tool allows every action in it, deletes included. In code-api mode, an allow rule for the CLI covers every operation. `disabled_actions` blocks an operation outright. A confirm list sits in between: the operation is allowed, but only after the user agrees.
+
+```ts
+import { parseToolFilterEnv } from "ultra-mcp-toolkit/config";
+import { withConfirmation, elicitConfirmation } from "ultra-mcp-toolkit/confirm";
+
+const filter = parseToolFilterEnv({
+  enabledCategoriesEnv: process.env.MY_ENABLED_CATEGORIES,
+  disabledActionsEnv: process.env.MY_DISABLED_ACTIONS,
+  confirmActionsEnv: process.env.MY_CONFIRM_ACTIONS,
+  validCategories,
+});
+
+const execute = withConfirmation(myExecute, {
+  actions: filter.confirmActions ?? [],
+  confirm: elicitConfirmation(server),   // asks via MCP form elicitation
+  onUnsupported: "allow",                // client can't ask: run as before ("deny" refuses)
+  configHint: "MY_CONFIRM_ACTIONS",
+});
+// Pass `execute` to bootCodeApi and to your classic-tool dispatch.
+// Both modes go through it, so one wrapper covers both.
+```
+
+On a manifest entry, `confirm: { typeToConfirm: "issueIdOrKey" }` makes the user type the key back, and `confirm.message` customizes the prompt with `{param}` placeholders. A declined call throws `ConfirmationError`, whose message tells the agent not to retry.
+
 ## Common pitfalls
 
 - **`process.exit(0)` after `server.connect()`** kills the server before it handles any request. Use `startStdioServer` and don't exit.

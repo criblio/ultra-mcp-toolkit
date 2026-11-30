@@ -139,6 +139,7 @@ Import what you need; prefer subpaths over the umbrella `ultra-mcp-toolkit` impo
 | `ultra-mcp-toolkit/mutation-ack`   | `createMutationAck` — minimal mutation acknowledgement envelope (`{ ok, kind, id, url }`).                                                                                                             |
 | `ultra-mcp-toolkit/stdio`          | `startStdioServer` — MCP stdio boot helper. Hides the "don't `process.exit` after connect" + SIGINT/SIGTERM footguns.                                                                                  |
 | `ultra-mcp-toolkit/http`           | `startHttpServer` — streamable-HTTP boot helper so one process serves many clients. One `Server` per session from a factory that sees the initialize headers; Host/Origin allowlists; `bindHeaders`. |
+| `ultra-mcp-toolkit/confirm`        | `withConfirmation` wraps an `ExecuteFn` so operations on a confirm list (`confirm_actions` from `parseToolFilterEnv`) run only after the user agrees; `elicitConfirmation(server)` asks through MCP elicitation. Manifest entries can set `confirm: { message, typeToConfirm }`. |
 | `ultra-mcp-toolkit/skills`         | MCP skills extension (SEP-2640): `loadSkills` reads a skill directory once, `registerSkills` serves it (`skills/list`, `skills/get`, `skill://` reads), `checkSkillAgainstManifest` keeps CLI examples honest in CI. Same directory feeds `createCli({ skillDir })` install-skill. |
 | `ultra-mcp-toolkit/schemas`        | Shared Zod schemas (`positiveInt`, etc.).                                                                                                                                                              |
 | `ultra-mcp-toolkit/agent-safety`   | Defense-in-depth validators for autonomous-agent harnesses: `resolveSafePath`, `verifyResolvedRealpath`, `isProtectedPath`, `SafetyChecker`. Caller-extensible denylist + harmful/secret/shell scans.   |
@@ -248,7 +249,7 @@ SDK v1 has no skills support, so `registerSkills` implements the extension itsel
 
 ## Status
 
-`v0.8` — Adds `skills`: server-side MCP skills extension (`loadSkills`, `registerSkills`) and a manifest drift check (`checkSkillAgainstManifest`). `installSkill` / `createCli` gain multi-file skills (`skill`, `skillDir`) and `--check`. Existing `skillContent` + `skillSlug` callers are unchanged.
+`v0.8` — Adds `skills`: server-side MCP skills extension (`loadSkills`, `registerSkills`) and a manifest drift check (`checkSkillAgainstManifest`). `installSkill` / `createCli` gain multi-file skills (`skill`, `skillDir`) and `--check`. Existing `skillContent` + `skillSlug` callers are unchanged. Adds `confirm` (`withConfirmation`, `elicitConfirmation`), the optional `confirm` field on `Operation`, optional `args` on `ExecuteContext`, and `confirmActions` from `parseToolFilterEnv`; all optional, so existing code compiles unchanged.
 
 `v0.7` — Adds `http` (`startHttpServer`): a streamable-HTTP boot helper so one server process can serve many MCP clients, each session with its own `Server` and its own credentials. Pure addition: no existing API changes.
 
