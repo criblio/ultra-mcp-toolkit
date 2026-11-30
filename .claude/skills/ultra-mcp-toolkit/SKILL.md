@@ -25,6 +25,7 @@ Load a topic reference (below) before writing code in that area — each one has
 | Writing trim projections, registering them, sandbox+ref envelope, list summarizers | [references/trim.md](references/trim.md) |
 | Building a consolidated MCP tool with `action`-discriminated input, Zod schemas, `full: true` escape hatch, `DispatchError`/`ToolError` | [references/dispatcher.md](references/dispatcher.md) |
 | Wiring server startup — `Client` impl, `createSandbox`, `startStdioServer`, `startHttpServer`, `bootCodeApi`, `createCli`, install-skill subcommand | [references/server-boot.md](references/server-boot.md) |
+| Shipping a skill with your server — SDK `loadSkills` + `attach`, `install-skill --check` fallback, manifest drift test | [references/skills.md](references/skills.md) |
 
 ## Common starter tasks
 

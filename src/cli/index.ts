@@ -21,10 +21,12 @@
 // directly by the CLI's main(), and by the integration tests.
 
 import * as net from "node:net";
+import * as path from "node:path";
 
 import { callBridge, parseSocketAddress } from "../bridge/client.js";
 import { bridgeAddressGone, discoverBridgeAddress, type DiscoveryOpts } from "../bridge/discovery.js";
 import { findOperation, type Manifest, type ParamSpec } from "../core/manifest.js";
+import { readSkillDir, skillText, type SkillDir } from "../skills/files.js";
 import type { SandboxResult } from "../types/refs.js";
 import { operationHelp, topLevelHelp } from "./help.js";
 import { installSkill } from "./install-skill.js";
@@ -52,11 +54,17 @@ export interface CreateCliOpts {
   // provides this. If omitted, direct mode is unsupported and the
   // CLI errors with a clear message when the socket is missing.
   callDirect?: CallDirectFn;
-  // SKILL.md body for the `install-skill` meta-command. Optional —
-  // when omitted, `install-skill` is hidden from `--help`.
+  // Skill directory (SKILL.md plus references/, ...) for the
+  // `install-skill` meta-command: the same directory the server serves
+  // with the SDK's `loadSkills`. Read only when install-skill runs.
+  // Takes precedence over `skillContent`.
+  skillDir?: string;
+  // Single-file alternative to `skillDir`: the SKILL.md body. When
+  // neither is set, `install-skill` is hidden from `--help`.
   skillContent?: string;
-  // Slug used for the install path (~/.claude/skills/<slug>/SKILL.md).
-  // Required if skillContent is set.
+  // Install directory name (~/.claude/skills/<slug>/). Defaults to the
+  // skill directory's name with `skillDir`; required with
+  // `skillContent`.
   skillSlug?: string;
   // Find a running server's socket when the env var is unset, or when
   // it points at a server that is gone (see bridge/discovery.ts). On
@@ -87,7 +95,8 @@ export function createCli(opts: CreateCliOpts): Cli {
   const metaCommands: Array<{ name: string; description: string }> = [
     { name: "status", description: "show how this CLI would reach the server (no API call)" },
   ];
-  if (opts.skillContent) {
+  const hasSkill = Boolean(opts.skillDir || opts.skillContent);
+  if (hasSkill) {
     metaCommands.push({
       name: "install-skill",
       description: "install a Claude Code skill so agents discover this CLI",
@@ -122,7 +131,7 @@ export function createCli(opts: CreateCliOpts): Cli {
       return 2;
     }
 
-    if (parsed.command === "install-skill" && opts.skillContent) {
+    if (parsed.command === "install-skill" && hasSkill) {
       return runInstallSkill(parsed, opts, stdout, stderr);
     }
     if (parsed.command === "status") {
@@ -310,32 +319,30 @@ async function runInstallSkill(
   stdout: { write(s: string): void },
   stderr: { write(s: string): void },
 ): Promise<number> {
-  if (!opts.skillContent || !opts.skillSlug) {
-    stderr.write(
-      `${opts.cliName}: install-skill is not configured for this CLI.\n`,
-    );
-    return 2;
-  }
-
   if (parsed.help) {
+    const where = opts.skillSlug ?? (opts.skillDir ? "<skill-name>" : "<slug>");
     stdout.write(
       [
         `${opts.cliName} install-skill — install a Claude Code skill that`,
         "teaches the agent how to call this CLI.",
         "",
-        `Writes ~/.claude/skills/${opts.skillSlug}/SKILL.md. Once installed, the`,
-        "skill loads on demand whenever the user mentions the domain.",
+        `Writes ~/.claude/skills/${where}/. Once installed, the skill loads on`,
+        "demand whenever the user mentions the domain. Hosts with MCP skills",
+        "support get the same skill from the server and don't need this.",
         "",
         "Flags:",
-        "  --force    overwrite an existing SKILL.md",
-        "  --print    print the rendered SKILL.md to stdout (no write)",
+        "  --force    overwrite an existing install",
+        "  --print    print the skill's files to stdout (no write)",
+        "  --check    compare the installed copy to this version; exit 1 if any",
+        "             bundled file is missing or differs (files only in the",
+        "             installed copy are listed but don't count as stale)",
         "",
       ].join("\n"),
     );
     return 0;
   }
 
-  const known = new Set(["force", "print"]);
+  const known = new Set(["force", "print", "check"]);
   const unknown = Object.keys(parsed.flags).filter((k) => !known.has(k));
   if (unknown.length > 0) {
     stderr.write(
@@ -344,34 +351,81 @@ async function runInstallSkill(
     return 2;
   }
 
-  const force = "force" in parsed.flags;
-  const print = "print" in parsed.flags;
+  let skill: SkillDir | undefined;
+  if (opts.skillDir) {
+    try {
+      skill = await readSkillDir(opts.skillDir);
+    } catch (err) {
+      stderr.write(`${opts.cliName}: could not load bundled skill: ${(err as Error).message}\n`);
+      return 1;
+    }
+  } else if (!opts.skillSlug) {
+    stderr.write(`${opts.cliName}: install-skill is not configured for this CLI.\n`);
+    return 2;
+  }
 
+  const print = "print" in parsed.flags;
   if (print) {
-    stdout.write(opts.skillContent);
+    stdout.write(renderSkillForPrint(skill, opts.skillContent ?? ""));
     return 0;
   }
 
   const result = await installSkill({
+    skill,
     content: opts.skillContent,
     slug: opts.skillSlug,
-    force,
+    force: "force" in parsed.flags,
+    check: "check" in parsed.flags,
   });
+  const dir = path.dirname(result.path);
   switch (result.action) {
     case "wrote":
-      stdout.write(`Wrote ${result.path}\n`);
+    case "overwrote": {
+      const verb = result.action === "wrote" ? "Wrote" : "Overwrote";
+      const n = result.files?.length ?? 1;
+      stdout.write(n === 1 ? `${verb} ${result.path}\n` : `${verb} ${n} files in ${dir}\n`);
       return 0;
-    case "overwrote":
-      stdout.write(`Overwrote ${result.path}\n`);
-      return 0;
+    }
     case "exists":
       stderr.write(
-        `${result.path} already exists. Use --force to overwrite, or --print to dump the new content to stdout.\n`,
+        `${result.path} already exists. Use --force to overwrite, --check to see whether it is out of date, or --print to dump the new content.\n`,
       );
       return 1;
+    case "checked": {
+      if (result.status === "missing") {
+        stdout.write(`Not installed: ${result.path}\n`);
+        return 1;
+      }
+      if (result.status === "current") {
+        stdout.write(`Up to date: ${dir}\n`);
+      } else {
+        stdout.write(
+          `Out of date: ${dir}\n` +
+            (result.changed ?? []).map((f) => `  changed: ${f}\n`).join("") +
+            `Run \`${opts.cliName} install-skill --force\` to update.\n`,
+        );
+      }
+      for (const f of result.extra ?? []) stdout.write(`  not in this version (left in place): ${f}\n`);
+      return result.status === "current" ? 0 : 1;
+    }
     case "printed":
       return 0;
   }
+}
+
+// A single-file skill prints as-is so `--print > SKILL.md` keeps
+// working; multi-file skills get a header per file.
+function renderSkillForPrint(skill: SkillDir | undefined, content: string): string {
+  if (!skill) return content;
+  if (skill.files.length === 1) return skillText(skill, "SKILL.md") ?? "";
+  return skill.files
+    .map((f) => {
+      const text = skillText(skill, f.path);
+      return text === undefined
+        ? `==> ${f.path} (binary, ${f.bytes.byteLength} bytes) <==\n`
+        : `==> ${f.path} <==\n${text}${text.endsWith("\n") ? "" : "\n"}`;
+    })
+    .join("\n");
 }
 
 export { parseArgv, type ParsedArgv } from "./parse-argv.js";
