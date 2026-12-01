@@ -1,6 +1,6 @@
 {
   "name": "ultra-mcp-toolkit",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Shared toolkit for building token-efficient Model Context Protocol (MCP) servers — operation manifest, response trimming, disk sandbox, code-api/CLI bridge, SKILL.md installer.",
   "repository": {
     "type": "git",
@@ -54,10 +54,6 @@
     "./config": {
       "types": "./build/config/index.d.ts",
       "import": "./build/config/index.js"
-    },
-    "./toon": {
-      "types": "./build/core/toon.d.ts",
-      "import": "./build/core/toon.js"
     },
     "./tool": {
       "types": "./build/tool/dispatcher.d.ts",
@@ -126,15 +122,16 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "test": "tsc --noEmit && vitest run",
     "test:watch": "vitest",
     "prepare": "npm run build",
     "clean": "rm -rf build",
     "install-skill": "node scripts/install-skill.mjs",
     "relock": "bash scripts/relock.sh",
-    "relock:check": "bash scripts/relock.sh --check"
+    "relock:check": "bash scripts/relock.sh --check",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "mcp",
