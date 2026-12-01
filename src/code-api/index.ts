@@ -2,3 +2,4 @@
 
 export * from "./tool.js";
 export * from "./boot.js";
+export * from "./script.js";

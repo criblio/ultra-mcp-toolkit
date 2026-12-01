@@ -15,6 +15,7 @@ export {
   type BridgeConfirmOpts,
 } from "./server.js";
 export { callBridge, parseSocketAddress } from "./client.js";
+export { resolveBridgeTarget, type BridgeTarget, type ResolveBridgeOpts } from "./resolve.js";
 export {
   publishBridgeAddress,
   discoverBridgeAddress,

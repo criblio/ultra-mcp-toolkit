@@ -18,6 +18,10 @@ export interface CodeApiToolContext {
   // The address shown in `socketEnv=...` snippets and placed in the
   // host process env so subprocesses inherit it.
   socketAddress: string;
+  // Absolute path to the server's script module (see script.ts), an
+  // ESM file exporting `call(op, args)` and `readRef(ref)`. When set,
+  // the response includes it and a one-line example.
+  modulePath?: string;
 }
 
 export interface CreateCodeApiToolOpts {
@@ -54,6 +58,8 @@ export interface CodeApiToolResponse {
   cli: string;
   socketEnv: string;
   socketAddress: string;
+  // The script module, when the server ships one.
+  module?: string;
   usage: string;
 }
 
@@ -126,15 +132,27 @@ export function createCodeApiTool(
       `# only those fields (add --select-from=ref for the full response).`,
       `# Discovery: \`${cmd} --help\` lists categories;`,
       `# \`<category> --help\` lists ops; \`<op> --help\` lists flags.`,
+      ...(ctx.modulePath ? scriptUsage(ctx.modulePath) : []),
     ].join("\n");
 
     return {
       cli: ctx.cliPath,
       socketEnv: opts.socketEnvVar,
       socketAddress: ctx.socketAddress,
+      ...(ctx.modulePath ? { module: ctx.modulePath } : {}),
       usage,
     };
   }
 
   return { definition, buildResponse };
+}
+
+// Usage lines for the script module. Exported so servers that write
+// their own usage text can append the same lines.
+export function scriptUsage(modulePath: string, example = `call("<op>", { flag: "value" })`): string[] {
+  return [
+    `# Loops/joins in one process: call(op, args) -> { summary, ref }`,
+    `#   node --input-type=module -e 'import { call } from "${modulePath}";`,
+    `#   console.log((await ${example}).summary)'`,
+  ];
 }

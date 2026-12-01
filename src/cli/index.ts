@@ -25,7 +25,8 @@ import * as net from "node:net";
 import * as path from "node:path";
 
 import { callBridge, parseSocketAddress } from "../bridge/client.js";
-import { bridgeAddressGone, discoverBridgeAddress, type DiscoveryOpts } from "../bridge/discovery.js";
+import type { DiscoveryOpts } from "../bridge/discovery.js";
+import { resolveBridgeTarget, type BridgeTarget } from "../bridge/resolve.js";
 import { findOperation, type Manifest, type ParamSpec } from "../core/manifest.js";
 import { readSkillDir, skillText, type SkillDir } from "../skills/files.js";
 import type { SandboxResult } from "../types/refs.js";
@@ -295,41 +296,16 @@ export function createCli(opts: CreateCliOpts): Cli {
   return { run };
 }
 
-interface BridgeTarget {
-  address?: string;
-  // How the address was found: the env var, or discovery.
-  via?: "env" | "session" | "cwd";
-  // Set when the env var names a socket that is gone and discovery
-  // found nothing.
-  stale?: string;
-  // One-line stderr note when a gone env var address was replaced.
-  note?: string;
-}
-
-// The env var wins while its socket exists. A socket that's gone
-// usually means the server restarted, so discovery gets a chance to
-// find the replacement before we give up.
-async function resolveBridge(opts: CreateCliOpts): Promise<BridgeTarget> {
-  const discover = () =>
-    opts.discovery === false
-      ? Promise.resolve(undefined)
-      : discoverBridgeAddress({ ...opts.discovery, namespace: opts.socketEnvVar });
-
-  const explicit = process.env[opts.socketEnvVar];
-  if (explicit) {
-    if (!bridgeAddressGone(explicit)) return { address: explicit, via: "env" };
-    const found = await discover();
-    if (!found) return { stale: explicit };
-    return {
-      address: found.address,
-      via: found.via,
-      note:
-        `${opts.cliName}: ${opts.socketEnvVar} pointed at ${explicit}, which no longer exists; ` +
-        `using the running server at ${found.address}.\n`,
-    };
-  }
-  const found = await discover();
-  return found ? { address: found.address, via: found.via } : {};
+// The env var wins while its socket exists; see bridge/resolve.ts.
+async function resolveBridge(opts: CreateCliOpts): Promise<BridgeTarget & { note?: string }> {
+  const target = await resolveBridgeTarget({ socketEnvVar: opts.socketEnvVar, discovery: opts.discovery });
+  if (!target.replaced) return target;
+  return {
+    ...target,
+    note:
+      `${opts.cliName}: ${opts.socketEnvVar} pointed at ${target.replaced}, which no longer exists; ` +
+      `using the running server at ${target.address}.\n`,
+  };
 }
 
 function toolHint(opts: CreateCliOpts): string {
