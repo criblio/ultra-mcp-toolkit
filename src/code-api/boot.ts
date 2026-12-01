@@ -29,6 +29,9 @@ export interface BootCodeApiOpts {
   // Absolute path to the bundled CLI binary. Resolve in the host
   // server (it knows its own package layout) and pass it in.
   cliPath: string;
+  // Absolute path to the server's script module (see script.ts), if it
+  // ships one. Passed through to the tool context.
+  modulePath?: string;
   // Env var the CLI consults for the socket address. Set in the host
   // process env so child shells inherit it. E.g. "BITBUCKET_MCP_SOCKET".
   socketEnvVar: string;
@@ -96,6 +99,10 @@ export async function bootCodeApi(
 
   return {
     bridge,
-    ctx: { cliPath: opts.cliPath, socketAddress: bridge.address },
+    ctx: {
+      cliPath: opts.cliPath,
+      socketAddress: bridge.address,
+      ...(opts.modulePath ? { modulePath: opts.modulePath } : {}),
+    },
   };
 }
