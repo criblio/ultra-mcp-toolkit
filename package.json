@@ -1,7 +1,11 @@
 {
   "name": "ultra-mcp-toolkit",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Shared toolkit for building token-efficient Model Context Protocol (MCP) servers — operation manifest, response trimming, disk sandbox, code-api/CLI bridge, SKILL.md installer.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/criblio/ultra-mcp-toolkit.git"
+  },
   "type": "module",
   "publishConfig": {
     "access": "public"
