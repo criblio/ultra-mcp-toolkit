@@ -57,3 +57,30 @@ describe("HttpClientError", () => {
     expect(e instanceof Error).toBe(true);
   });
 });
+
+describe("getText Accept header", () => {
+  it("sends text/plain by default and the caller's accept when given", async () => {
+    const { createServer } = await import("node:http");
+    const seen: Array<string | undefined> = [];
+    const server = createServer((req, res) => {
+      seen.push(req.headers.accept);
+      // Mirrors Bitbucket's step-log endpoint: 406 unless the client
+      // accepts octet-stream.
+      if (!req.headers.accept?.includes("octet-stream")) {
+        res.writeHead(406, { "Content-Type": "application/json" }).end('{"error":"not acceptable"}');
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/octet-stream" }).end("line 1\nline 2\n");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      const c = createHttpClient({ baseUrl: `http://127.0.0.1:${port}`, userAgent: "test", auth: { kind: "bearer", token: "t" } });
+      await expect(c.getText("/log")).rejects.toMatchObject({ statusCode: 406 });
+      await expect(c.getText("/log", undefined, { accept: "application/octet-stream" })).resolves.toBe("line 1\nline 2\n");
+      expect(seen).toEqual(["text/plain", "application/octet-stream"]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});

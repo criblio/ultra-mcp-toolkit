@@ -55,8 +55,11 @@ export interface HttpClient extends Client {
   // Variant for endpoints that return text/plain (diffs, logs).
   // Returns the raw response body as a string. Throws
   // HttpClientError on non-2xx (with best-effort JSON-decoded body
-  // attached if present).
-  getText(path: string, queryParams?: QueryParams): Promise<string>;
+  // attached if present). `accept` overrides the default
+  // "text/plain": some endpoints serve text under another media type
+  // and answer 406 to text/plain (Bitbucket's pipeline step logs are
+  // application/octet-stream).
+  getText(path: string, queryParams?: QueryParams, opts?: { accept?: string }): Promise<string>;
 }
 
 interface InternalRequestOpts {
@@ -167,12 +170,12 @@ export function createHttpClient(opts: HttpClientOpts): HttpClient {
     async get(path, queryParams) {
       return doRequest({ method: "GET", path, queryParams });
     },
-    async getText(path, queryParams) {
+    async getText(path, queryParams, opts) {
       return doRequest({
         method: "GET",
         path,
         queryParams,
-        accept: "text/plain",
+        accept: opts?.accept ?? "text/plain",
         raw: true,
       }) as Promise<string>;
     },
