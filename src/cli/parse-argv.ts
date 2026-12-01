@@ -34,7 +34,8 @@ export interface ParseArgvOptions {
   booleanFlags?: ReadonlySet<string>;
 }
 
-const DEFAULT_BOOLEAN_FLAGS = new Set(["force", "print", "check"]);
+// install-skill's flags, plus `--help --all`.
+const DEFAULT_BOOLEAN_FLAGS = new Set(["force", "print", "check", "all"]);
 
 export async function parseArgv(
   argv: readonly string[],

@@ -13,4 +13,4 @@ export {
   type SkillDir,
   type SkillDirFile,
 } from "./files.js";
-export { checkSkillAgainstManifest, type CheckSkillOpts, type SkillDriftIssue } from "./drift.js";
+export { CLI_GLOBAL_FLAGS, checkSkillAgainstManifest, type CheckSkillOpts, type SkillDriftIssue } from "./drift.js";

@@ -1,4 +1,10 @@
 // CLI help renderers.
+//
+// Top-level help lists categories, not operations: the full listing
+// for a large manifest costs ~2k tokens on the first call of every
+// session, and the agent usually needs one category. `<category>
+// --help` lists that category's operations, and `--help --all` keeps
+// the full listing.
 
 import type { Manifest, Operation, ParamSpec } from "../core/manifest.js";
 
@@ -12,43 +18,46 @@ export interface TopLevelHelpOptions {
   // Server-specific env vars to mention in the direct-mode section.
   // E.g. for jira: ["JIRA_HOST", "JIRA_EMAIL", "JIRA_API_TOKEN"].
   directModeEnvVars?: readonly string[];
+  // List every operation with its description instead of categories.
+  all?: boolean;
 }
 
-export function topLevelHelp(options: TopLevelHelpOptions): string {
-  // Group operations by category prefix (the bit before the first dot)
-  // so the listing stays scannable. Categories already cluster in the
-  // manifest, but we re-derive here so re-orderings don't surprise the
-  // help text.
+// The category is the op-name prefix before the first dot. Re-derived
+// rather than read from the manifest's order, so re-orderings don't
+// surprise the help text.
+export function operationCategories(manifest: Manifest): Map<string, Operation[]> {
   const byCategory = new Map<string, Operation[]>();
-  for (const op of options.manifest) {
+  for (const op of manifest) {
     const cat = op.name.split(".")[0];
     const list = byCategory.get(cat) ?? [];
     list.push(op);
     byCategory.set(cat, list);
   }
+  return new Map([...byCategory.entries()].sort(([a], [b]) => a.localeCompare(b)));
+}
 
+export function topLevelHelp(options: TopLevelHelpOptions): string {
+  const { cliName } = options;
   const directEnvLine =
     options.directModeEnvVars && options.directModeEnvVars.length > 0
       ? `  direct   no server found → read ${options.directModeEnvVars.join("/")} from env\n           (or .env.local) and call the API directly. No server required.`
       : `  direct   no server found → call the API directly via this CLI's own env.`;
 
   const lines: string[] = [
-    `${options.cliName} — call operations from a shell.`,
+    `${cliName} — call operations from a shell.`,
     "",
     "Two modes (auto-selected from env):",
     `  bridge   ${options.socketEnvVar} set, or a running MCP server found for this\n           session → forward to it. \`status\` shows which.`,
     directEnvLine,
     "",
     "Usage:",
-    `  ${options.cliName} <op> [--flag=value ...]`,
-    `  ${options.cliName} <op> --help          show args for one operation`,
-    `  ${options.cliName} --help               show this listing`,
+    `  ${cliName} <op> [--flag=value ...]`,
+    usageLine(cliName, "<category> --help", "list a category's operations"),
+    usageLine(cliName, "<op> --help", "show args for one operation"),
+    usageLine(cliName, "--help --all", "list every operation"),
   ];
-
-  if (options.metaCommands && options.metaCommands.length > 0) {
-    for (const meta of options.metaCommands) {
-      lines.push(`  ${options.cliName} ${meta.name}`.padEnd(40) + meta.description);
-    }
+  for (const meta of options.metaCommands ?? []) {
+    lines.push(usageLine(cliName, meta.name, meta.description));
   }
 
   lines.push(
@@ -60,17 +69,33 @@ export function topLevelHelp(options: TopLevelHelpOptions): string {
     "",
     "On success: trimmed summary on stdout (JSON), full-response path",
     "on the final line as: ref: /tmp/.../...json",
+    "  --select=a.b,c      print only these fields (arrays are mapped)",
+    "  --select-from=ref   select from the full response instead",
     "",
-    "Operations:",
   );
 
-  const cats = Array.from(byCategory.keys()).sort();
-  for (const cat of cats) {
-    lines.push(`  ${cat}`);
-    for (const op of byCategory.get(cat)!) {
-      lines.push(`    ${op.name.padEnd(38)} ${op.description}`);
+  const categories = operationCategories(options.manifest);
+  if (options.all) {
+    lines.push("Operations:");
+    for (const [cat, ops] of categories) {
+      lines.push(`  ${cat}`);
+      for (const op of ops) lines.push(`    ${op.name.padEnd(38)} ${op.description}`);
+    }
+  } else {
+    lines.push(`Categories (\`${cliName} <category> --help\` for descriptions):`);
+    const width = Math.max(...[...categories.keys()].map((c) => c.length)) + 2;
+    for (const [cat, ops] of categories) {
+      const names = ops.map((op) => op.name.slice(cat.length + 1) || op.name);
+      lines.push(`  ${cat.padEnd(width)}${names.join(", ")}`);
     }
   }
+  return lines.join("\n");
+}
+
+export function categoryHelp(cliName: string, category: string, ops: readonly Operation[]): string {
+  const lines = [`${category} — ${ops.length} operation${ops.length === 1 ? "" : "s"}`, ""];
+  for (const op of ops) lines.push(`  ${op.name.padEnd(38)} ${op.description}`);
+  lines.push("", `\`${cliName} <op> --help\` shows an operation's flags.`);
   return lines.join("\n");
 }
 
@@ -93,4 +118,8 @@ export function operationHelp(op: Operation): string {
     }
   }
   return lines.join("\n");
+}
+
+function usageLine(cliName: string, args: string, description: string): string {
+  return `  ${cliName} ${args}`.padEnd(40) + description;
 }

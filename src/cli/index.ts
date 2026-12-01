@@ -20,6 +20,7 @@
 // The cli object exposes `run(argv)` — returns the exit code. Used
 // directly by the CLI's main(), and by the integration tests.
 
+import * as fs from "node:fs/promises";
 import * as net from "node:net";
 import * as path from "node:path";
 
@@ -28,9 +29,10 @@ import { bridgeAddressGone, discoverBridgeAddress, type DiscoveryOpts } from "..
 import { findOperation, type Manifest, type ParamSpec } from "../core/manifest.js";
 import { readSkillDir, skillText, type SkillDir } from "../skills/files.js";
 import type { SandboxResult } from "../types/refs.js";
-import { operationHelp, topLevelHelp } from "./help.js";
+import { categoryHelp, operationCategories, operationHelp, topLevelHelp } from "./help.js";
 import { installSkill } from "./install-skill.js";
 import { parseArgv, type ParsedArgv } from "./parse-argv.js";
+import { parseSelectPaths, selectPaths, topLevelKeys } from "./select.js";
 
 // Servers without their own client (or running without an MCP server
 // present) wire their own `callDirect` that builds a client in-process
@@ -38,6 +40,8 @@ import { parseArgv, type ParsedArgv } from "./parse-argv.js";
 // signature; servers supply the implementation because Client
 // construction is auth-specific.
 const CONFIRM_TOKEN_FLAG = "confirm-token";
+const SELECT_FLAG = "select";
+const SELECT_FROM_FLAG = "select-from";
 
 export type CallDirectFn = (
   operation: string,
@@ -122,6 +126,7 @@ export function createCli(opts: CreateCliOpts): Cli {
           manifest: opts.manifest,
           metaCommands,
           directModeEnvVars: opts.directModeEnvVars,
+          all: "all" in parsed.flags,
         })}\n`,
       );
       return 0;
@@ -140,12 +145,32 @@ export function createCli(opts: CreateCliOpts): Cli {
       return runStatus(opts, stdout);
     }
 
+    const categories = operationCategories(opts.manifest);
+    // An op without a dot is its own category; the op wins.
+    const isOp = opts.manifest.some((o) => o.name === parsed.command);
+    const categoryOps = isOp ? undefined : categories.get(parsed.command);
+    if (categoryOps) {
+      if (parsed.help) {
+        stdout.write(`${categoryHelp(opts.cliName, parsed.command, categoryOps)}\n`);
+        return 0;
+      }
+      stderr.write(
+        `${opts.cliName}: "${parsed.command}" is a category, not an operation. ` +
+          `Try \`${opts.cliName} ${parsed.command} --help\`.\n`,
+      );
+      return 2;
+    }
+
     let op;
     try {
       op = findOperation(opts.manifest, parsed.command);
     } catch {
+      // A typo'd op usually has a real category; its listing is a
+      // tenth the size of the full one.
+      const cat = parsed.command.split(".")[0];
+      const next = categories.has(cat) ? `${cat} --help` : "--help";
       stderr.write(
-        `${opts.cliName}: unknown operation "${parsed.command}". Try \`${opts.cliName} --help\`.\n`,
+        `${opts.cliName}: unknown operation "${parsed.command}". Try \`${opts.cliName} ${next}\`.\n`,
       );
       return 2;
     }
@@ -164,6 +189,23 @@ export function createCli(opts: CreateCliOpts): Cli {
     const rawToken = parsed.flags[CONFIRM_TOKEN_FLAG];
     delete parsed.flags[CONFIRM_TOKEN_FLAG];
     const confirmToken = Array.isArray(rawToken) ? rawToken[rawToken.length - 1] : rawToken;
+
+    // --select / --select-from shape what this CLI prints; the operation
+    // never sees them.
+    const rawSelect = parsed.flags[SELECT_FLAG];
+    const rawFrom = parsed.flags[SELECT_FROM_FLAG];
+    delete parsed.flags[SELECT_FLAG];
+    delete parsed.flags[SELECT_FROM_FLAG];
+    const selectFrom = Array.isArray(rawFrom) ? rawFrom[rawFrom.length - 1] : rawFrom ?? "summary";
+    if (selectFrom !== "summary" && selectFrom !== "ref") {
+      stderr.write(`${opts.cliName}: --select-from must be "summary" or "ref", not "${selectFrom}".\n`);
+      return 2;
+    }
+    const select = rawSelect === undefined ? undefined : parseSelectPaths(rawSelect);
+    if (rawFrom !== undefined && !select?.length) {
+      stderr.write(`${opts.cliName}: --select-from needs --select=<paths>.\n`);
+      return 2;
+    }
 
     const known = new Set(op.params.map((p: ParamSpec) => p.name));
     const unknown = Object.keys(parsed.flags).filter((k) => !known.has(k));
@@ -220,7 +262,32 @@ export function createCli(opts: CreateCliOpts): Cli {
     // readability in a terminal), then a single trailing line pointing
     // at the on-disk ref. The `ref:` prefix is unambiguous and easy to
     // grep out programmatically.
-    stdout.write(`${JSON.stringify(result.summary, null, 2)}\n`);
+    let output: unknown = result.summary;
+    if (select?.length) {
+      let source: unknown = result.summary;
+      if (selectFrom === "ref") {
+        try {
+          source = JSON.parse(await fs.readFile(result.ref, "utf8"));
+        } catch (err) {
+          stderr.write(`${opts.cliName}: could not read ${result.ref} for --select-from=ref: ${(err as Error).message}\n`);
+          stdout.write(`ref: ${result.ref}\n`);
+          return 1;
+        }
+      }
+      const picked = selectPaths(source, select);
+      if (picked === undefined) {
+        // An empty result with no hint sends the agent to `cat` the
+        // ref, which is the cost --select exists to avoid.
+        const keys = topLevelKeys(source);
+        stderr.write(
+          `${opts.cliName}: --select matched nothing in the ${selectFrom}.` +
+            (keys.length > 0 ? ` Top-level keys: ${keys.join(", ")}.` : "") +
+            "\n",
+        );
+      }
+      output = picked ?? {};
+    }
+    stdout.write(`${JSON.stringify(output, null, 2)}\n`);
     stdout.write(`ref: ${result.ref}\n`);
     return 0;
   }
@@ -437,5 +504,6 @@ function renderSkillForPrint(skill: SkillDir | undefined, content: string): stri
 }
 
 export { parseArgv, type ParsedArgv } from "./parse-argv.js";
-export { topLevelHelp, operationHelp } from "./help.js";
+export { topLevelHelp, operationHelp, categoryHelp, operationCategories } from "./help.js";
+export { parseSelectPaths, selectPaths } from "./select.js";
 export { installSkill, type InstallSkillOpts, type InstallSkillResult } from "./install-skill.js";
