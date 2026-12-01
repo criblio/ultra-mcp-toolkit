@@ -27,7 +27,8 @@ export interface CheckSkillOpts {
   // Subcommands the CLI handles outside the manifest
   // (e.g. "install-skill"). Never reported.
   metaCommands?: readonly string[];
-  // Flags every operation accepts. Default: ["help"].
+  // Flags every operation accepts, beyond the ones createCli handles
+  // itself (CLI_GLOBAL_FLAGS), which are always allowed.
   globalFlags?: readonly string[];
 }
 
@@ -38,6 +39,9 @@ interface CodeSnippet {
 
 const OP_SHAPE_RE = /^[A-Za-z][\w-]*(?:\.[\w-]+)+$/;
 
+// Flags createCli accepts on every operation.
+export const CLI_GLOBAL_FLAGS = ["help", "all", "select", "select-from", "confirm-token"] as const;
+
 export function checkSkillAgainstManifest(
   skill: SkillDir,
   manifest: Manifest,
@@ -45,7 +49,9 @@ export function checkSkillAgainstManifest(
 ): SkillDriftIssue[] {
   const ops = new Map(manifest.map((op) => [op.name, new Set(op.params.map((p) => p.name))]));
   const meta = new Set(opts.metaCommands ?? []);
-  const globalFlags = new Set(opts.globalFlags ?? ["help"]);
+  const globalFlags = new Set<string>([...CLI_GLOBAL_FLAGS, ...(opts.globalFlags ?? [])]);
+  // `<cli> issue --help` lists a category; it isn't an operation.
+  const categories = new Set(manifest.map((op) => op.name.split(".")[0]));
   const cliRe = new RegExp(`(?:^|[\\s/;|&(])${escapeRegExp(opts.cliName)}(?=\\s|$)`, "g");
 
   const issues: SkillDriftIssue[] = [];
@@ -73,6 +79,7 @@ export function checkSkillAgainstManifest(
         // Placeholders (`<op>`), bare `--help`, variables, and meta
         // commands aren't operation references.
         if (!op || !/^[A-Za-z][\w.-]*$/.test(op) || meta.has(op)) continue;
+        if (!ops.has(op) && categories.has(op)) continue;
         const params = ops.get(op);
         if (!params) {
           issues.push({ file: file.path, line: snippet.line, command, kind: "unknown-operation", operation: op });

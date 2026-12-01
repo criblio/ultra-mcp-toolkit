@@ -122,9 +122,10 @@ export function createCodeApiTool(
       `${opts.socketEnvVar}=${ctx.socketAddress} \\`,
       `  ${cmd} <op> --flag=value`,
       `# stdout: trimmed summary as JSON, then a final \`ref: /path\` line`,
-      `# pointing at the full response on disk (\`cat\` it for detail).`,
-      `# Discovery: \`${cmd} --help\` lists ops;`,
-      `# \`${cmd} <op> --help\` lists flags.`,
+      `# pointing at the full response on disk. --select=a.b,c prints`,
+      `# only those fields (add --select-from=ref for the full response).`,
+      `# Discovery: \`${cmd} --help\` lists categories;`,
+      `# \`<category> --help\` lists ops; \`<op> --help\` lists flags.`,
     ].join("\n");
 
     return {
