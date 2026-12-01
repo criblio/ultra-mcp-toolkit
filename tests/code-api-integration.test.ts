@@ -107,6 +107,41 @@ describe("code-api integration", () => {
     });
   });
 
+  it("preprocess fills defaults on bridge calls and in invokeAndSandbox", async () => {
+    // A required path param the caller may omit (bitbucket's workspace).
+    const scoped: Manifest = [
+      {
+        name: "thing.inScope",
+        description: "fetch one thing in a scope",
+        verb: "GET",
+        pathTemplate: "/scopes/{scope}/things/{id}",
+        params: [
+          { name: "scope", role: "path", required: true },
+          { name: "id", role: "path", required: true },
+        ],
+      },
+    ];
+    const seen: string[] = [];
+    const preprocess = (operation: string, args: Record<string, unknown>) => {
+      seen.push(operation);
+      return args.scope === undefined ? { ...args, scope: "default-scope" } : args;
+    };
+    const client = makeStubClient();
+    const sandbox = createSandbox({ rootName: "test-mcp", sessionId: "int-pre", tmpDir });
+    bridge = await startBridge({ manifest: scoped, client, sandbox, trimRegistry, preprocess });
+
+    await callBridge(bridge.address, "thing.inScope", { id: "a" });
+    await callBridge(bridge.address, "thing.inScope", { id: "b", scope: "other" });
+    await invokeAndSandbox({ manifest: scoped, client, sandbox, trimRegistry, preprocess }, "thing.inScope", { id: "c" });
+
+    expect(client.calls.map((c) => c.path)).toEqual([
+      "/scopes/default-scope/things/a",
+      "/scopes/other/things/b",
+      "/scopes/default-scope/things/c",
+    ]);
+    expect(seen).toEqual(["thing.inScope", "thing.inScope", "thing.inScope"]);
+  });
+
   it("invokeAndSandbox: direct dispatch primitive (no socket)", async () => {
     const client = makeStubClient();
     const sandbox = createSandbox({

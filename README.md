@@ -240,6 +240,8 @@ await dispatch(
 
 `v1.3` — CLI output for agents. `<cli> --help` lists categories with their operation names, `<cli> <category> --help` that category's operations, and `--help --all` the old full listing (7.8 KB → 2.3 KB for an 86-operation manifest). `--select=a.b,c` prints only those fields of the summary, mapping through arrays, and `--select-from=ref` selects from the full response on disk instead; the `ref:` line stays last. `checkSkillAgainstManifest` accepts category help and the CLI-wide flags (`CLI_GLOBAL_FLAGS`).
 
+`v1.4` — `preprocess` on `startBridge`, `bootCodeApi`, and `invokeAndSandbox`: rewrite args before code-api dispatch (e.g. fill a default workspace), with the same `(operation, args)` contract as the classic dispatcher's `preprocess`.
+
 `v1.1` — Adds `skills` (`readSkillDir`, `checkSkillAgainstManifest`), multi-file `install-skill` via `createCli({ skillDir })`, and `install-skill --check`. Serving uses the SDK's `loadSkills` + `attach`. `skillContent` + `skillSlug` callers are unchanged.
 
 `v1.0` — Moves to the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`). Breaking: `startStdioServer` and `startHttpServer` take a `createServer` factory that returns an `McpServer` (register tools with `registerTool` + `fromJsonSchema(buildInputSchema(tool))`). Both serve the 2025-11-25 and stateless 2026-07-28 protocol revisions. `buildInputSchema` now emits `anyOf` for fields whose type differs between actions, since v2 validates arguments against the schema. `zod` peer is `^4.2`.

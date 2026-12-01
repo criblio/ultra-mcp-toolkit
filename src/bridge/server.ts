@@ -129,6 +129,11 @@ export interface StartBridgeOpts {
   // Optional per-server execution hook (multi-API routing). Forwarded
   // to invokeOperationRaw.
   execute?: ExecuteFn;
+  // Rewrite args before dispatch, e.g. fill a default workspace. Same
+  // contract as the classic dispatcher's `preprocess`, so a server can
+  // pass one function to both. Runs after the confirm check, so a
+  // confirm token covers the args the caller sent.
+  preprocess?: (operation: string, args: Record<string, unknown>) => Record<string, unknown>;
   // Operations that need the user's confirmation. The bridge can't ask
   // (its callers aren't MCP requests), so it refuses them unless the
   // request carries a token from `confirmForCodeApi` (see /confirm).
@@ -342,7 +347,7 @@ function operationKind(operationName: string): string {
 export async function invokeAndSandbox(
   opts: Pick<
     StartBridgeOpts,
-    "manifest" | "client" | "sandbox" | "trimRegistry" | "disabledActions" | "execute"
+    "manifest" | "client" | "sandbox" | "trimRegistry" | "disabledActions" | "execute" | "preprocess"
   >,
   operation: string,
   args: Record<string, unknown>,
@@ -351,7 +356,7 @@ export async function invokeAndSandbox(
     opts.manifest,
     opts.client,
     operation,
-    args,
+    opts.preprocess ? opts.preprocess(operation, args) : args,
     {
       disabledActions: opts.disabledActions,
       execute: opts.execute,

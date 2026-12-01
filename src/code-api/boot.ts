@@ -37,6 +37,8 @@ export interface BootCodeApiOpts {
   disabledActions?: readonly string[];
   // Optional execute hook for multi-API routing.
   execute?: ExecuteFn;
+  // Rewrite args before dispatch (see StartBridgeOpts.preprocess).
+  preprocess?: (operation: string, args: Record<string, unknown>) => Record<string, unknown>;
   // Confirm list enforced at the bridge (see StartBridgeOpts.confirm).
   confirm?: BridgeConfirmOpts;
   // Publish the bridge address so the CLI can find it without the
@@ -67,6 +69,7 @@ export async function bootCodeApi(
     trimRegistry: opts.trimRegistry,
     disabledActions: opts.disabledActions,
     execute: opts.execute,
+    preprocess: opts.preprocess,
     confirm: opts.confirm,
   });
 
