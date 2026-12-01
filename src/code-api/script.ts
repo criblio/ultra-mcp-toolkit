@@ -7,8 +7,10 @@
 // then the server's direct mode) and resolves to the same
 // `{ summary, ref }`.
 //
-// Each server ships a two-line module built on createScriptApi and
-// hands its path out in the code-api tool response.
+// Each server ships a small module built on createScriptApi and hands
+// its path out in the code-api tool response. Annotate its exports
+// (`export const call: ScriptApi["call"] = api.call`): destructuring
+// fails declaration emit with TS2883.
 
 import * as fs from "node:fs/promises";
 
