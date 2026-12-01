@@ -242,6 +242,8 @@ await dispatch(
 
 `v1.4` — `preprocess` on `startBridge`, `bootCodeApi`, and `invokeAndSandbox`: rewrite args before code-api dispatch (e.g. fill a default workspace), with the same `(operation, args)` contract as the classic dispatcher's `preprocess`.
 
+`v1.5` — `HttpClient.getText(path, query, { accept })`: override the default `Accept: text/plain` for text served under another media type (Bitbucket's step logs are `application/octet-stream` and answer 406 to `text/plain`).
+
 `v1.1` — Adds `skills` (`readSkillDir`, `checkSkillAgainstManifest`), multi-file `install-skill` via `createCli({ skillDir })`, and `install-skill --check`. Serving uses the SDK's `loadSkills` + `attach`. `skillContent` + `skillSlug` callers are unchanged.
 
 `v1.0` — Moves to the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`). Breaking: `startStdioServer` and `startHttpServer` take a `createServer` factory that returns an `McpServer` (register tools with `registerTool` + `fromJsonSchema(buildInputSchema(tool))`). Both serve the 2025-11-25 and stateless 2026-07-28 protocol revisions. `buildInputSchema` now emits `anyOf` for fields whose type differs between actions, since v2 validates arguments against the schema. `zod` peer is `^4.2`.
