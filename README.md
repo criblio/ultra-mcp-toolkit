@@ -4,7 +4,7 @@
 
 A TypeScript toolkit for building MCP servers that don't blow up your context budget. Server-side response trimming, content-addressed disk caching, two runtime modes, and a CLI bridge — extracted from production servers benchmarked at **17× smaller responses** and **99× smaller tool listings** versus naive MCP implementations.
 
-Used in production by [`ultra-jira-mcp`](https://github.com/scottlepp/ultra-jira-mcp), [`ultra-bitbucket-mcp`](https://github.com/scottlepp/ultra-bitbucket-mcp), and [`confluence-mcp`](https://github.com/scottlepp/confluence-mcp).
+Used in production by [`ultra-jira-mcp`](https://github.com/criblio/ultra-jira-mcp), [`ultra-bitbucket-mcp`](https://github.com/criblio/ultra-bitbucket-mcp), and [`ultra-confluence-mcp`](https://github.com/criblio/ultra-confluence-mcp).
 
 ## The problem
 
@@ -14,7 +14,7 @@ If you've shipped an MCP server and watched it cost-spiral or drop accuracy as c
 
 ## The fix
 
-Real numbers from a [production benchmark](https://github.com/scottlepp/ultra-jira-mcp/blob/main/docs/BENCHMARK.md) against a live Jira instance:
+Real numbers from a [production benchmark](https://github.com/criblio/ultra-jira-mcp/blob/main/docs/BENCHMARK.md) against a live Jira instance:
 
 ### Tool-list cost (paid every conversation)
 
