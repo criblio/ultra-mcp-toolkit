@@ -5,6 +5,7 @@ import * as path from "path";
 import {
   resolveSafePath,
   verifyResolvedRealpath,
+  verifyRealTarget,
   isProtectedPath,
   type SafePathOptions,
 } from "../agent-safety/safe-path.js";
@@ -14,8 +15,10 @@ import {
  *
  * Every entry point goes through `resolveSafePath` to reject absolute paths,
  * `..` escapes, and protected paths (workflows, lockfiles, env/key files,
- * etc.). After resolving, we additionally check the realpath to catch
- * symlinks that point outside the working dir or at protected targets.
+ * etc.). After resolving, we additionally check where the path really
+ * leads, so no symlink (to a file, a directory, or nowhere yet) takes a
+ * read, a write, a listing or an existence check outside the working dir
+ * or onto a protected target.
  *
  * Tools return a plain `{ success, error }` shape on rejection rather than
  * throwing, so the model sees the failure and adjusts instead of the agent
@@ -87,14 +90,22 @@ export function createFileTools(
         if (!decision.safe || !decision.resolved) {
           return { success: false, error: decision.reason, path: filePath };
         }
-        const parentDir = path.dirname(decision.resolved);
-        const parentCheck = await verifyResolvedRealpath(workingDir, parentDir, safe);
+        const parentCheck = await verifyResolvedRealpath(
+          workingDir,
+          path.dirname(decision.resolved),
+          safe,
+        );
         if (!parentCheck.safe) {
           return { success: false, error: parentCheck.reason, path: filePath };
         }
+        // Write to the real target, so nothing on the way is followed again.
+        const target = await verifyRealTarget(workingDir, decision.resolved, safe);
+        if (!target.safe || !target.resolved) {
+          return { success: false, error: target.reason, path: filePath };
+        }
         try {
-          await fs.mkdir(parentDir, { recursive: true });
-          await fs.writeFile(decision.resolved, content, "utf-8");
+          await fs.mkdir(path.dirname(target.resolved), { recursive: true });
+          await fs.writeFile(target.resolved, content, "utf-8");
           return {
             success: true,
             path: filePath,
@@ -131,7 +142,11 @@ export function createFileTools(
           if (!decision.safe || !decision.resolved) {
             return { success: false, error: decision.reason, files: [] };
           }
-          rootAbs = decision.resolved;
+          const real = await verifyRealTarget(workingDir, decision.resolved, safe);
+          if (!real.safe || !real.resolved) {
+            return { success: false, error: real.reason, files: [] };
+          }
+          rootAbs = real.resolved;
         }
         try {
           const files: string[] = [];
@@ -175,8 +190,12 @@ export function createFileTools(
         if (!decision.safe || !decision.resolved) {
           return { success: false, error: decision.reason, exists: false, path: filePath };
         }
+        const real = await verifyRealTarget(workingDir, decision.resolved, safe);
+        if (!real.safe || !real.resolved) {
+          return { success: false, error: real.reason, exists: false, path: filePath };
+        }
         try {
-          const stats = await fs.stat(decision.resolved);
+          const stats = await fs.stat(real.resolved);
           return {
             success: true,
             exists: true,

@@ -166,6 +166,69 @@ describe("writeFile", () => {
   });
 });
 
+// A branch or a planted file can carry symlinks. None may take a tool
+// outside the working dir, including onto paths that don't exist yet.
+describe("symlinks", () => {
+  let outside: string;
+  beforeEach(async () => {
+    outside = await fs.mkdtemp(path.join(os.tmpdir(), "file-tools-outside-"));
+    await fs.writeFile(path.join(outside, "victim.txt"), "original", "utf-8");
+    await fs.mkdir(path.join(wd, "src"));
+  });
+  afterEach(async () => {
+    await fs.rm(outside, { recursive: true, force: true });
+  });
+
+  const write = (filePath: string) =>
+    run<{ success: boolean; error?: string }>(tools.writeFile as Tool, { filePath, content: "PWNED" });
+
+  it("won't write through a symlinked file", async () => {
+    await fs.symlink(path.join(outside, "victim.txt"), path.join(wd, "src/link.ts"));
+    expect((await write("src/link.ts")).success).toBe(false);
+    expect(await fs.readFile(path.join(outside, "victim.txt"), "utf-8")).toBe("original");
+  });
+
+  it("won't create directories under a symlinked directory", async () => {
+    await fs.symlink(outside, path.join(wd, "src/dir"));
+    expect((await write("src/dir/new/deep.ts")).success).toBe(false);
+    await expect(fs.stat(path.join(outside, "new"))).rejects.toThrow();
+  });
+
+  it("won't write through a dangling symlink", async () => {
+    await fs.symlink(path.join(outside, "created.txt"), path.join(wd, "src/dangling.ts"));
+    const r = await write("src/dangling.ts");
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/dangling symlink/);
+    await expect(fs.stat(path.join(outside, "created.txt"))).rejects.toThrow();
+  });
+
+  it("still writes through a symlink that stays inside the working dir", async () => {
+    await fs.mkdir(path.join(wd, "src/real"));
+    await fs.symlink(path.join(wd, "src/real"), path.join(wd, "src/alias"));
+    expect((await write("src/alias/new/ok.ts")).success).toBe(true);
+    expect(await fs.readFile(path.join(wd, "src/real/new/ok.ts"), "utf-8")).toBe("PWNED");
+  });
+
+  it("won't list a directory symlinked outside", async () => {
+    await fs.symlink(outside, path.join(wd, "src/dir"));
+    const r = await run<{ success: boolean; files: string[] }>(tools.listFiles as Tool, {
+      dirPath: "src/dir",
+      recursive: false,
+    });
+    expect(r.success).toBe(false);
+    expect(r.files).toEqual([]);
+  });
+
+  it("won't report on files outside through a symlinked directory", async () => {
+    await fs.symlink(outside, path.join(wd, "src/dir"));
+    const r = await run<{ success: boolean; exists: boolean }>(tools.fileExists as Tool, {
+      filePath: "src/dir/victim.txt",
+    });
+    expect(r.success).toBe(false);
+    expect(r.exists).toBe(false);
+  });
+});
+
 describe("listFiles", () => {
   it("lists files in the working dir", async () => {
     await fs.writeFile(path.join(wd, "a.txt"), "x");

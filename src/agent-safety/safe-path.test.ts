@@ -5,6 +5,7 @@ import * as os from "os";
 import {
   resolveSafePath,
   verifyResolvedRealpath,
+  verifyRealTarget,
   isProtectedPath,
 } from "./safe-path.js";
 
@@ -125,6 +126,53 @@ describe("verifyResolvedRealpath", () => {
     const ghost = path.join(wd, "does-not-exist.txt");
     const r = await verifyResolvedRealpath(wd, ghost);
     expect(r.safe).toBe(true);
+  });
+});
+
+describe("verifyRealTarget", () => {
+  let outside: string;
+  beforeEach(async () => {
+    outside = await fs.mkdtemp(path.join(os.tmpdir(), "safe-path-outside-"));
+  });
+  afterEach(async () => {
+    await fs.rm(outside, { recursive: true, force: true });
+  });
+
+  it("passes a path that doesn't exist yet, under real directories", async () => {
+    await fs.mkdir(path.join(wd, "src"));
+    const r = await verifyRealTarget(wd, path.join(wd, "src/new/deep.ts"));
+    expect(r.safe).toBe(true);
+    expect(r.resolved).toBe(path.join(await fs.realpath(wd), "src/new/deep.ts"));
+  });
+
+  it("rejects a new path under a directory symlinked outside", async () => {
+    await fs.symlink(outside, path.join(wd, "link"));
+    const r = await verifyRealTarget(wd, path.join(wd, "link/new/deep.ts"));
+    expect(r.safe).toBe(false);
+    expect(r.reason).toMatch(/outside working directory/);
+  });
+
+  it("rejects a dangling symlink, whose target can't be checked", async () => {
+    await fs.symlink(path.join(outside, "not-yet"), path.join(wd, "dangling.ts"));
+    const r = await verifyRealTarget(wd, path.join(wd, "dangling.ts"));
+    expect(r.safe).toBe(false);
+    expect(r.reason).toMatch(/dangling symlink/);
+  });
+
+  it("rejects a symlink that lands on a protected path inside workingDir", async () => {
+    await fs.mkdir(path.join(wd, ".github"));
+    await fs.symlink(path.join(wd, ".github"), path.join(wd, "ci"));
+    const r = await verifyRealTarget(wd, path.join(wd, "ci/workflows/x.yml"));
+    expect(r.safe).toBe(false);
+    expect(r.reason).toMatch(/protected/);
+  });
+
+  it("passes a symlink that stays inside workingDir, resolving to the target", async () => {
+    await fs.mkdir(path.join(wd, "real"));
+    await fs.symlink(path.join(wd, "real"), path.join(wd, "alias"));
+    const r = await verifyRealTarget(wd, path.join(wd, "alias/x.ts"));
+    expect(r.safe).toBe(true);
+    expect(r.resolved).toBe(path.join(await fs.realpath(wd), "real/x.ts"));
   });
 });
 
