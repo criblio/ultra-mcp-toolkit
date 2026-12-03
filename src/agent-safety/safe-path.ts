@@ -176,6 +176,54 @@ export async function verifyResolvedRealpath(
 }
 
 /**
+ * Where a path really leads once symlinks are followed, whether or not it
+ * exists yet, and whether that is inside `workingDir` and unprotected.
+ *
+ * `verifyResolvedRealpath` passes a path that doesn't exist, but a write
+ * creates it by following every symlink on the way: through a symlinked
+ * file, through a symlinked directory into new subdirectories, or through
+ * a dangling symlink to wherever it points. So this resolves the deepest
+ * part of the path that exists and appends the rest, and refuses a
+ * dangling symlink outright, since its target can't be checked.
+ *
+ * Call AFTER `resolveSafePath`, before writing, or before reporting on a
+ * path that may not exist. On success `resolved` is the real target.
+ */
+export async function verifyRealTarget(
+  workingDir: string,
+  resolvedAbs: string,
+  options?: SafePathOptions,
+): Promise<PathDecision> {
+  let existing = resolvedAbs;
+  const created: string[] = [];
+  while (!(await fs.lstat(existing).catch(() => null))) {
+    const parent = path.dirname(existing);
+    if (parent === existing) break;
+    created.unshift(path.basename(existing));
+    existing = parent;
+  }
+  let real: string;
+  try {
+    real = await fs.realpath(existing);
+  } catch {
+    return { safe: false, reason: `Path runs through a dangling symlink: ${existing}` };
+  }
+  const target = path.join(real, ...created);
+  const realRoot = await fs.realpath(workingDir).catch(() => workingDir);
+  const rel = path.relative(realRoot, target);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return {
+      safe: false,
+      reason: `Path resolves outside working directory via symlink: ${resolvedAbs} -> ${target}`,
+    };
+  }
+  if (isProtectedPath(rel, options)) {
+    return { safe: false, reason: `Symlink target is protected: ${resolvedAbs} -> ${target}` };
+  }
+  return { safe: true, resolved: target };
+}
+
+/**
  * Pure pattern check — does a relative POSIX-style path match any protected
  * pattern? Exposed so callers can validate paths from PR file lists or
  * similar without going through filesystem resolution.
