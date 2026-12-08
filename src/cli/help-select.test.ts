@@ -41,7 +41,7 @@ afterAll(async () => {
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
-async function run(argv: string[], ref = refPath) {
+async function run(argv: string[], ref = refPath, isTTY?: boolean) {
   let out = "";
   let err = "";
   const calls: Array<{ op: string; args: Record<string, unknown> }> = [];
@@ -54,7 +54,7 @@ async function run(argv: string[], ref = refPath) {
       calls.push({ op, args });
       return { summary, ref, hash: "h", fullSize: 1, fetchedAt: "t" };
     },
-    stdout: { write: (s) => void (out += s) },
+    stdout: { write: (s) => void (out += s), isTTY },
     stderr: { write: (s) => void (err += s) },
   });
   const code = await cli.run(argv);
@@ -242,5 +242,19 @@ describe("skill drift check", () => {
     expect(checkSkillAgainstManifest(skill, manifest, { cliName: "x-cli" })).toMatchObject([
       { kind: "unknown-operation", operation: "issue.gett" },
     ]);
+  });
+});
+
+describe("result formatting", () => {
+  it("prints compact JSON when stdout is not a terminal", async () => {
+    const { code, out } = await run(["issue.get", "--key=PROJ-1"]);
+    expect(code).toBe(0);
+    expect(out).toBe(`${JSON.stringify(summary)}\nref: ${refPath}\n`);
+  });
+
+  it("pretty-prints JSON for a person at a terminal", async () => {
+    const { code, out } = await run(["issue.get", "--key=PROJ-1"], refPath, true);
+    expect(code).toBe(0);
+    expect(out).toBe(`${JSON.stringify(summary, null, 2)}\nref: ${refPath}\n`);
   });
 });

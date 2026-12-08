@@ -86,7 +86,7 @@ describe("CLI finds the bridge without the env var", () => {
     await boot(env, path.join(tmp, "server"));
     const r = await run(["thing.get", "--id=7"], { discovery: { rootDir, env, cwd: "/" } });
     expect(r).toMatchObject({ code: 0, err: "" });
-    expect(r.out).toContain('"fetched": "/things/7"');
+    expect(r.out).toContain('"fetched":"/things/7"');
   });
 
   it("by working directory when the host passes no session id", async () => {
