@@ -85,7 +85,7 @@ export interface CreateCliOpts {
   // ["JIRA_HOST","JIRA_EMAIL","JIRA_API_TOKEN"]).
   directModeEnvVars?: readonly string[];
   // Override stdout/stderr writers (tests).
-  stdout?: { write(s: string): void };
+  stdout?: { write(s: string): void; isTTY?: boolean };
   stderr?: { write(s: string): void };
 }
 
@@ -259,10 +259,9 @@ export function createCli(opts: CreateCliOpts): Cli {
       return 1;
     }
 
-    // Layout: the trimmed summary first (JSON, pretty-printed for
-    // readability in a terminal), then a single trailing line pointing
-    // at the on-disk ref. The `ref:` prefix is unambiguous and easy to
-    // grep out programmatically.
+    // Layout: the trimmed summary as JSON, then a single trailing line
+    // pointing at the on-disk ref. The `ref:` prefix is unambiguous and
+    // easy to grep out programmatically.
     let output: unknown = result.summary;
     if (select?.length) {
       let source: unknown = result.summary;
@@ -288,12 +287,19 @@ export function createCli(opts: CreateCliOpts): Cli {
       }
       output = picked ?? {};
     }
-    stdout.write(`${JSON.stringify(output, null, 2)}\n`);
+    stdout.write(`${formatJson(output, stdout)}\n`);
     stdout.write(`ref: ${result.ref}\n`);
     return 0;
   }
 
   return { run };
+}
+
+// Indentation is about 15-20% of a typical summary and only helps a person
+// at a terminal. Agents capture stdout through a pipe, so they get compact
+// JSON and pay only for content.
+function formatJson(value: unknown, stdout: { isTTY?: boolean }): string {
+  return stdout.isTTY === true ? JSON.stringify(value, null, 2) : JSON.stringify(value);
 }
 
 // The env var wins while its socket exists; see bridge/resolve.ts.
