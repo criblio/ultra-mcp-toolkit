@@ -7,7 +7,8 @@
 // across calls.
 //
 // Sessions are isolated by `MCP_SESSION_ID` (or process PID fallback).
-// On server startup, sessions older than `staleMs` are removed.
+// On server startup, sessions older than `staleMs` are removed unless
+// their server is still running.
 //
 // This module is server-agnostic. Each consumer (jira-mcp, confluence-mcp,
 // bitbucket-mcp) calls `createSandbox({ rootName: "<server>" })` once at
@@ -16,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -35,6 +37,51 @@ const DEFAULT_STALE_MS = 24 * 60 * 60 * 1000;
 // running in one host share a session identifier.
 const DEFAULT_SESSION_ENV_VAR = "MCP_SESSION_ID";
 
+const SOCKET_PROBE_TIMEOUT_MS = 500;
+
+// A directory's mtime changes only when entries are added or removed,
+// so a long-running server's session dir looks old while the server is
+// still using it. Deleting it unlinks the bridge socket the server is
+// listening on, and the server never re-creates it.
+async function sessionInUse(dir: string, name: string): Promise<boolean> {
+  if (/^\d+$/.test(name) && processAlive(Number(name))) return true;
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isSocket() && (await socketAnswers(path.join(dir, entry.name)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: the process exists but belongs to another user.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function socketAnswers(socketPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect(socketPath);
+    const done = (answered: boolean) => {
+      socket.destroy();
+      resolve(answered);
+    };
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.setTimeout(SOCKET_PROBE_TIMEOUT_MS, () => done(false));
+  });
+}
+
 export interface CreateSandboxOpts {
   // Subdirectory name under os.tmpdir() that holds all sessions for
   // this server. Use a slug like "jira-mcp", "bitbucket-mcp".
@@ -48,7 +95,9 @@ export interface CreateSandboxOpts {
   // can override.
   sessionEnvVar?: string;
   // How old a session must be before `cleanupStaleSessions` removes
-  // it, in milliseconds. Defaults to 24h.
+  // it, in milliseconds. Defaults to 24h. A session whose server is
+  // still running is kept at any age: its dir is named after a live
+  // pid, or holds a socket that accepts a connection.
   staleMs?: number;
   // Override the tmpdir base. Tests pass a tmpdir; production uses
   // os.tmpdir().
@@ -151,7 +200,8 @@ export function createSandbox(opts: CreateSandboxOpts): SandboxInstance {
     };
   }
 
-  // Delete session directories that haven't been touched in > staleMs.
+  // Delete session directories that haven't been touched in > staleMs
+  // and whose server is gone.
   // Called once at server startup. Per-entry failures are captured in
   // `errors` rather than thrown — a permission problem on one stale
   // dir shouldn't block server startup, but the caller still gets
@@ -189,7 +239,7 @@ export function createSandbox(opts: CreateSandboxOpts): SandboxInstance {
             skipped.push(name);
             return;
           }
-          if (now - stat.mtimeMs > staleMs) {
+          if (now - stat.mtimeMs > staleMs && !(await sessionInUse(full, name))) {
             await fs.rm(full, { recursive: true, force: true });
             removed.push(name);
           } else {
