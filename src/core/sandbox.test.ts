@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import * as fs from "node:fs/promises";
@@ -7,6 +7,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { createSandbox } from "./sandbox.js";
+
+// Pass-through mock, so a test can make one write fail.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, writeFile: vi.fn(actual.writeFile) };
+});
 
 describe("createSandbox", () => {
   let tmpDir: string;
@@ -55,6 +61,49 @@ describe("createSandbox", () => {
     );
     expect(r1.hash).toBe(r2.hash);
     expect(r1.ref).toBe(r2.ref);
+  });
+
+  it("rewrites a payload whose first write failed partway", async () => {
+    const sb = createSandbox({ rootName: "test-mcp", sessionId: "s1", tmpDir });
+    const payload = { body: "x".repeat(1000) };
+    const opts = { kind: "k", summarize: () => null };
+    const { writeFile } = await vi.importActual<typeof fs>("node:fs/promises");
+    vi.mocked(fs.writeFile).mockImplementationOnce(async (file, data) => {
+      await writeFile(file, String(data).slice(0, 100));
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    });
+
+    await expect(sb.sandbox(payload, opts)).rejects.toThrow("no space left");
+    const { ref } = await sb.sandbox(payload, opts);
+
+    expect(JSON.parse(await fs.readFile(ref, "utf8"))).toEqual(payload);
+    expect(await fs.readdir(path.dirname(ref))).toEqual([path.basename(ref)]);
+  });
+
+  it("does not return a ref that another call is still writing", async () => {
+    const sb = createSandbox({ rootName: "test-mcp", sessionId: "s1", tmpDir });
+    const payload = { body: "x".repeat(1000) };
+    const opts = { kind: "k", summarize: () => null };
+    const { writeFile } = await vi.importActual<typeof fs>("node:fs/promises");
+    let halfWritten!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => (halfWritten = resolve));
+    const resume = new Promise<void>((resolve) => (finish = resolve));
+    vi.mocked(fs.writeFile).mockImplementationOnce(async (file, data) => {
+      await writeFile(file, String(data).slice(0, 100));
+      halfWritten();
+      await resume;
+      await writeFile(file, String(data));
+    });
+
+    const first = sb.sandbox(payload, opts);
+    await started;
+    const { ref } = await sb.sandbox(payload, opts);
+    const seen = await fs.readFile(ref, "utf8");
+    finish();
+    await first;
+
+    expect(JSON.parse(seen)).toEqual(payload);
   });
 
   it("isolates sessions by sessionId", async () => {

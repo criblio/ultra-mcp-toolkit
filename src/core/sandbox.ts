@@ -14,7 +14,7 @@
 // bitbucket-mcp) calls `createSandbox({ rootName: "<server>" })` once at
 // startup and shares the returned object across the codebase.
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
@@ -181,14 +181,20 @@ export function createSandbox(opts: CreateSandboxOpts): SandboxInstance {
     const kindDir = path.join(sessionCacheDir(), sbOpts.kind);
     const filePath = path.join(kindDir, `${hash}.json`);
 
-    // Intentional sync check: read-before-write atomicity for the
-    // content-addressed cache. Two concurrent `sandbox()` calls with
-    // the same hash must not both write. `fs.access` would split the
-    // check and the write across event-loop ticks and introduce a
-    // race window; `existsSync` completes in a single tick.
+    // The file must only appear at its final path once it is complete:
+    // a file that exists is taken as cached and never rewritten, so a
+    // partial one would be served for the rest of the session. Writing
+    // the same payload twice is harmless.
     if (!existsSync(filePath)) {
       await ensureDir(kindDir);
-      await fs.writeFile(filePath, serialized, "utf8");
+      const tmpPath = `${filePath}.${process.pid}-${randomBytes(4).toString("hex")}.tmp`;
+      try {
+        await fs.writeFile(tmpPath, serialized, "utf8");
+        await fs.rename(tmpPath, filePath);
+      } catch (err) {
+        await fs.rm(tmpPath, { force: true }).catch(() => {});
+        throw err;
+      }
     }
 
     return {
